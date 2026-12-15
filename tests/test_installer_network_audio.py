@@ -191,3 +191,50 @@ def test_preflight_aborts_on_user_pipewire_conf_without_deleting_it(tmp_path):
     assert "rm -f" in proc.stderr
     assert "systemctl --user restart pipewire" in proc.stderr
     assert conflict.exists(), "the guard must not delete user files"
+
+
+def test_gui_install_bakes_gui_build_metadata_from_git_state():
+    """The installer records the GUI checkout's branch/commit next to the
+    package so an installed copy (without .git) can show build info."""
+    body = _section("step_optional_gui() {")
+    assert (
+        'git -c safe.directory="$gui_src" -C "$gui_src" '
+        'rev-parse --abbrev-ref HEAD'
+    ) in body
+    assert (
+        'git -c safe.directory="$gui_src" -C "$gui_src" '
+        'rev-parse --short HEAD'
+    ) in body
+    assert body.count("|| echo unknown") >= 2
+    assert "$gui_dest/inferno_gui/build_metadata.json" in body
+    assert '"branch"' in body
+    assert '"commit"' in body
+
+
+def test_gui_install_writes_metadata_before_chown():
+    body = _section("step_optional_gui() {")
+    assert body.index("build_metadata.json") < body.index("chown -R")
+
+
+def test_gui_install_metadata_is_only_logged_in_test_mode():
+    body = _section("step_optional_gui() {")
+    copy_section = body.split(
+        'log_info "Copying GUI source and project files to $gui_dest..."', 1
+    )[1]
+    non_test_block, test_mode_block = copy_section.split("\n    else\n", 1)
+    test_mode_block = test_mode_block.split("\n    fi\n", 1)[0]
+    # Real write happens only in the non-test branch.
+    assert "$gui_dest/inferno_gui/build_metadata.json" in non_test_block
+    assert '"branch"' in non_test_block
+    assert '"commit"' in non_test_block
+    # Test mode only logs; no metadata file write command there.
+    metadata_lines = [
+        line
+        for line in test_mode_block.splitlines()
+        if "build_metadata.json" in line or "Would write build metadata" in line
+    ]
+    assert metadata_lines, "test mode should log the skipped metadata write"
+    for line in metadata_lines:
+        assert line.lstrip().startswith("log_info"), line
+    assert "python3" not in test_mode_block
+    assert ">" not in test_mode_block

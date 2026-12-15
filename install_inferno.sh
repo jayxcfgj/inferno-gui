@@ -1543,6 +1543,14 @@ step_optional_gui() {
     else
         gui_src="$(dirname "$0")"
     fi
+    # Bake the GUI checkout's branch and commit into the installed package:
+    # an installed copy has no .git directory, so build info reads this
+    # metadata file instead. safe.directory allows inspecting a checkout
+    # owned by the invoking user while the installer runs as root.
+    local gui_branch gui_commit
+    gui_branch=$(git -c safe.directory="$gui_src" -C "$gui_src" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)
+    gui_commit=$(git -c safe.directory="$gui_src" -C "$gui_src" rev-parse --short HEAD 2>/dev/null || echo unknown)
+    log_info "GUI build metadata: branch=$gui_branch, commit=$gui_commit"
     log_info "Copying GUI source and project files to $gui_dest..."
     if [ "$TEST_MODE" = false ]; then
         rm -rf "$gui_dest"
@@ -1553,9 +1561,20 @@ step_optional_gui() {
         cp "$gui_src/pyproject.toml" "$gui_dest/"
         cp "$gui_src/README.md" "$gui_dest/"
         cp "$gui_src/LICENSE" "$gui_dest/"
+        # Write build metadata before chown so the user owns it too.
+        python3 - "$gui_dest/inferno_gui/build_metadata.json" "$gui_branch" "$gui_commit" <<'PYEOF'
+import json
+import sys
+
+path, branch, commit = sys.argv[1:4]
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump({"branch": branch, "commit": commit}, fh, indent=2)
+    fh.write("\n")
+PYEOF
         chown -R "$SUDO_USER_VAL:$SUDO_USER_VAL" "$gui_dest" 2>/dev/null || true
     else
         log_info "[TEST MODE] Would copy GUI and project files to $gui_dest"
+        log_info "[TEST MODE] Would write build metadata to $gui_dest/inferno_gui/build_metadata.json (branch=$gui_branch, commit=$gui_commit)"
     fi
     
     log_info "Installing Inferno GUI package from $gui_dest..."

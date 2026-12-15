@@ -54,7 +54,7 @@ sudo ./install_inferno.sh
 >
 > **PipeWire stays under GUI control:** the GUI remains the only PipeWire node manager and creates the Inferno sink/source nodes when PTP starts. Do **not** use the fork's own `install.sh --pipewire` or its `50-inferno.conf` files (`~/.config/pipewire/pipewire.conf.d/50-inferno.conf`, `/etc/alsa/conf.d/50-inferno.conf`); they would conflict with the GUI-managed nodes. The installer aborts if these leftovers are found and prints cleanup instructions.
 >
-> **Branch note:** this is the separate `network-audio-fork` branch; `main` still uses the older jayxcfgj fork. To roll back, run `git checkout main` and rerun the installer.
+> **Branch note:** this is the separate `network-audio-fork` branch; `main` still uses the older jayxcfgj fork. To roll back, run `git checkout main` and rerun the installer. For fresh-install, verification, rollback, and warning details, see the [network-audio fork production guide](docs/NETWORK-AUDIO-FORK.md).
 
 This script will:
 - Update system and install dependencies
