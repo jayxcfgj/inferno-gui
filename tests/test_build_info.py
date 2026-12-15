@@ -43,10 +43,11 @@ _GIT_IDENTITY_ENV = {
 def _git(repo: Path, *args: str) -> str:
     """Run git in `repo` with a hermetic identity; return stripped stdout."""
     result = subprocess.run(
-        ["git", "-C", str(repo), *args],
+        ["git", "-c", f"safe.directory={repo}", "-C", str(repo), *args],
         capture_output=True,
         text=True,
         env={**os.environ, **_GIT_IDENTITY_ENV},
+        timeout=10,
         check=True,
     )
     return result.stdout.strip()
@@ -64,6 +65,70 @@ def git_repo(tmp_path: Path) -> Path:
 
 def _short_head(repo: Path) -> str:
     return _git(repo, "rev-parse", "--short", "HEAD")
+
+
+# ── git subprocess safety ─────────────────────────────────────────
+def test_run_git_uses_safe_directory_and_short_timeout(monkeypatch, tmp_path):
+    """Git must accept checkouts owned by another user (installer/root
+    scenarios) and never hang the About view."""
+    import inferno_gui.core.build_info as build_info
+
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        return subprocess.CompletedProcess(cmd, 0, stdout="main\n", stderr="")
+
+    monkeypatch.setattr(build_info.subprocess, "run", fake_run)
+
+    assert build_info._run_git(tmp_path, "rev-parse", "HEAD") == "main"
+
+    cmd, kwargs = calls[0]
+    assert cmd == [
+        "git",
+        "-c",
+        f"safe.directory={tmp_path}",
+        "-C",
+        str(tmp_path),
+        "rev-parse",
+        "HEAD",
+    ]
+    assert kwargs["timeout"] == 2
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+        OSError("git is not installed"),
+        subprocess.TimeoutExpired("git", 2),
+    ],
+)
+def test_run_git_never_raises(monkeypatch, tmp_path, error):
+    """Even an unexpected error type (e.g. a decode failure) is swallowed."""
+    import inferno_gui.core.build_info as build_info
+
+    def boom(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(build_info.subprocess, "run", boom)
+
+    assert build_info._run_git(tmp_path, "rev-parse", "HEAD") is None
+
+
+def test_gui_info_unknown_when_git_fails_unexpectedly(monkeypatch, tmp_path):
+    import inferno_gui.core.build_info as build_info
+
+    def boom(*args, **kwargs):
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    monkeypatch.setattr(build_info.subprocess, "run", boom)
+
+    info = get_gui_build_info(
+        repo_root=tmp_path, metadata_path=tmp_path / "missing.json"
+    )
+
+    assert info == RepoInfo(branch="unknown", commit="unknown")
 
 
 # ── GUI build info ────────────────────────────────────────────────

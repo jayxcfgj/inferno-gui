@@ -27,7 +27,7 @@ _PACKAGE_DIR = Path(__file__).resolve().parent.parent
 # Repository root of a source checkout (inferno_gui/core/build_info.py).
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
-_GIT_TIMEOUT = 5
+_GIT_TIMEOUT = 2
 
 
 @dataclass(frozen=True)
@@ -50,15 +50,29 @@ class InfernoInfo:
 
 
 def _run_git(repo_dir: Path, *args: str) -> str | None:
-    """Run a git command in ``repo_dir``; ``None`` on any failure."""
+    """Run a git command in ``repo_dir``; ``None`` on any failure.
+
+    ``safe.directory`` is passed alongside ``-C`` because the installer
+    (or a root-run GUI) may inspect a checkout owned by another user;
+    without it git refuses the repo and every field degrades to
+    ``"unknown"``. Any error — including decode errors from a broken git
+    installation — is swallowed so the About view always renders.
+    """
     try:
         result = subprocess.run(
-            ["git", "-C", str(repo_dir), *args],
+            [
+                "git",
+                "-c",
+                f"safe.directory={repo_dir}",
+                "-C",
+                str(repo_dir),
+                *args,
+            ],
             capture_output=True,
             text=True,
             timeout=_GIT_TIMEOUT,
         )
-    except (OSError, subprocess.SubprocessError) as exc:
+    except Exception as exc:
         logger.debug("git %s failed in %s: %s", " ".join(args), repo_dir, exc)
         return None
     if result.returncode != 0:
