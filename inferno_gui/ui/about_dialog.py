@@ -5,6 +5,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont, QPixmap
 from pathlib import Path
 
+from inferno_gui.core.build_info import format_build_info_text
 from inferno_gui.core.version import (
     __version__,
     __app_name__,
@@ -96,6 +97,14 @@ class AboutDialog(QDialog):
         ver.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ver.setStyleSheet('color: #888;')
         layout.addWidget(ver)
+
+        # Which GUI build and which Inferno fork build is in use (two
+        # lines; see core.build_info).  Kept small and centered directly
+        # under the version.
+        build_info = QLabel(format_build_info_text())
+        build_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        build_info.setStyleSheet('color: #666; font-size: 10px;')
+        layout.addWidget(build_info)
 
         layout.addSpacing(8)
 

@@ -12,6 +12,7 @@ from PyQt6.QtCore import Qt, pyqtSignal, QSize, QTimer
 from PyQt6.QtGui import QFont, QIcon
 
 from inferno_gui.core.app_settings import user_settings
+from inferno_gui.core.build_info import format_build_info_text
 from inferno_gui.core.config import (
     InfernoConfig,
     StatimeConfig,
@@ -411,6 +412,14 @@ class SettingsTab(QWidget):
         # label above — the resolved text can carry a long plugin path.
         self.alsa_plugin_status.setWordWrap(True)
         config_layout.addWidget(self.alsa_plugin_status)
+
+        # Which GUI build and which Inferno fork build this install runs
+        # (see core.build_info).  Word-wrapped: the branch/repo text can
+        # be long, and the right column must keep its button-driven width.
+        self.build_info_label = QLabel(format_build_info_text())
+        self.build_info_label.setStyleSheet("color: #aaa; font-size: 11px;")
+        self.build_info_label.setWordWrap(True)
+        config_layout.addWidget(self.build_info_label)
 
         # ── Actions ──────────────────────────────────────────────
         # Stacked vertically so the right column stays narrow enough
