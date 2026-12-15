@@ -250,6 +250,47 @@ for asset in data.get('assets', []):
     echo "$url"
 }
 
+# Preflight: the network-audio fork ships its own PipeWire/ALSA setup.
+# On this branch the Inferno GUI is the sole manager of the Inferno_sink/
+# Inferno_source PipeWire nodes, so leftovers from the fork's install.sh
+# would duplicate/conflict with the GUI setup. Abort before changing
+# anything; never delete user files automatically.
+preflight_check_fork_conflicts() {
+    local pw_conf="$ACTUAL_HOME/.config/pipewire/pipewire.conf.d/50-inferno.conf"
+    local alsa_conf="/etc/alsa/conf.d/50-inferno.conf"
+    local conflicts=()
+
+    if [ -e "$pw_conf" ] || [ -L "$pw_conf" ]; then
+        conflicts+=("$pw_conf")
+    fi
+    if [ -e "$alsa_conf" ] || [ -L "$alsa_conf" ]; then
+        conflicts+=("$alsa_conf")
+    fi
+
+    if [ ${#conflicts[@]} -eq 0 ]; then
+        log_info "Preflight: no network-audio fork PipeWire/ALSA leftovers found"
+        return 0
+    fi
+
+    log_error "Found leftovers from the network-audio fork's own install.sh setup:"
+    local conflict
+    for conflict in "${conflicts[@]}"; do
+        log_error "  $conflict"
+    done
+    log_error "On this branch the Inferno GUI is the sole manager of the PipeWire"
+    log_error "nodes Inferno_sink/Inferno_source (created via pw-cli at PTP start)."
+    log_error "The file(s) above come from the network-audio fork's install.sh"
+    log_error "--pipewire/ALSA setup and would duplicate/conflict with the GUI setup."
+    log_error "Remove them manually, then restart PipeWire:"
+    log_error "  rm -f \"$ACTUAL_HOME/.config/pipewire/pipewire.conf.d/50-inferno.conf\""
+    log_error "  sudo rm -f /etc/alsa/conf.d/50-inferno.conf"
+    log_error "  rm -f \"$ACTUAL_HOME/.config/systemd/user/pipewire.service.d/inferno-clock.conf\""
+    log_error "  systemctl --user daemon-reload"
+    log_error "  systemctl --user restart pipewire"
+    log_error "Nothing was changed by this installer."
+    exit 1
+}
+
 main() {
     clear
     cat << 'EOF'
@@ -347,6 +388,10 @@ EOF
 
     # Step 1-11: Inferno core installation
     if [ "$install_inferno" = "true" ]; then
+        # Preflight: abort before any system changes if the network-audio
+        # fork's own PipeWire/ALSA setup is still present.
+        preflight_check_fork_conflicts
+
         # Step 1: System Update
         step_system_update
 
@@ -851,12 +896,12 @@ step_build_statime_inferno() {
     fi
     run_cmd "git clone --recurse-submodules -b inferno-dev https://github.com/teodly/statime \"$STATIME_DIR\""
     
-    log_info "Cloning inferno (jayxcfgj fork, fix/arc-rx-paging-netaudio branch)..."
+    log_info "Cloning inferno (network-audio fork, dev branch)..."
     if [ "$TEST_MODE" = false ] && [ -d "$INFERNO_DIR" ]; then
         log_info "Removing existing inferno directory..."
         rm -rf "$INFERNO_DIR"
     fi
-    run_cmd "git clone --recursive -b fix/arc-rx-paging-netaudio https://github.com/jayxcfgj/inferno \"$INFERNO_DIR\""
+    run_cmd "git clone --recursive -b dev https://github.com/network-audio/inferno \"$INFERNO_DIR\""
     
     log_step "Building statime..."
     run_cmd "cd \"$STATIME_DIR\" && cargo build"
@@ -1029,9 +1074,9 @@ EOF
 step_build_inferno_plugin() {
     log_step "Step 8: Building inferno ALSA Plugin"
     
-    run_cmd "cd \"$INFERNO_DIR/alsa_pcm_inferno\" && cargo build"
+    run_cmd "cd \"$INFERNO_DIR\" && cargo build --release -p alsa_pcm_inferno"
     
-    local plugin_path="$INFERNO_DIR/target/debug/libasound_module_pcm_inferno.so"
+    local plugin_path="$INFERNO_DIR/target/release/libasound_module_pcm_inferno.so"
     if [ "$TEST_MODE" = true ] || [ -f "$plugin_path" ]; then
         log_success "inferno ALSA plugin built successfully"
         if [ "$TEST_MODE" = false ]; then
@@ -1055,7 +1100,7 @@ step_build_inferno_plugin() {
 step_install_alsa_plugin() {
     log_step "Step 9: Installing ALSA Plugin"
     
-    local plugin_src="$INFERNO_DIR/target/debug/libasound_module_pcm_inferno.so"
+    local plugin_src="$INFERNO_DIR/target/release/libasound_module_pcm_inferno.so"
     local plugin_dst="$ALSA_PLUGIN_DIR/libasound_module_pcm_inferno.so"
     
     # Check ALSA plugin directory

@@ -31,7 +31,7 @@ A Linux desktop application for easy installing and managing **Inferno** – a D
 | PyQt6 | ≥ 6.5 | GUI Framework |
 | PipeWire | ≥ 1.4.11 | Audio backend |
 | statime | (built from source) | PTP/IEEE 1588 daemon |
-| inferno | (built from source) | ALSA plugin for Dante/AES67 |
+| inferno | built from source (`network-audio/inferno`, branch `dev`) | ALSA plugin for Dante/AES67 |
 | linuxptp tools | Optional | ptp4l alternative |
 
 > **Installation script requirements:** Debian/Ubuntu-based (Linux Mint tested). Uses `apt` package manager and Debian-style library paths.
@@ -50,13 +50,17 @@ Run the provided installation script:
 sudo ./install_inferno.sh
 ```
 
-> **Why our Inferno fork is used:** the installer clones [jayxcfgj/inferno](https://github.com/jayxcfgj/inferno) (branch `fix/arc-rx-paging-netaudio`) instead of the upstream repository. The fork carries a patch that makes Inferno fully usable from the [netaudio](https://github.com/chris-ritsen/network-audio-controller) web routing UI (legacy ARC channel pages ≤ 16 entries, channel lists independent of a running receiver, reliable subscription replies) and hardens the control protocol against malformed packets. The same problem is already being addressed upstream in [teodly/inferno#56](https://github.com/teodly/inferno/pull/56); once that PR is merged into the original repository, this installer will switch back to `teodly/inferno`.
+> **Why our Inferno fork is used:** the installer clones the NetAudio organisation's fork, [network-audio/inferno](https://github.com/network-audio/inferno) (branch `dev`), instead of `jayxcfgj/inferno` (branch `fix/arc-rx-paging-netaudio`). It is a fork of [teodly/inferno](https://github.com/teodly/inferno) that contains the NetAudio/ARC fixes – legacy ARC channel pages ≤ 16 entries, channel lists independent of a running receiver, reliable subscription replies, hardened control protocol – plus extensive upstream changes. It also improves `usrvclock`/clock handling and offers an optional built-in PTPv1 implementation. PTP accuracy is unchanged: statime still comes from teodly's `inferno-dev` fork. The installer clones recursively because the fork vendors `usrvclock-rs`, `alsa-sys-all` and `searchfire`, and builds the ALSA plugin in release mode (`cargo build --release -p alsa_pcm_inferno`).
+>
+> **PipeWire stays under GUI control:** the GUI remains the only PipeWire node manager and creates the Inferno sink/source nodes when PTP starts. Do **not** use the fork's own `install.sh --pipewire` or its `50-inferno.conf` files (`~/.config/pipewire/pipewire.conf.d/50-inferno.conf`, `/etc/alsa/conf.d/50-inferno.conf`); they would conflict with the GUI-managed nodes. The installer aborts if these leftovers are found and prints cleanup instructions.
+>
+> **Branch note:** this is the separate `network-audio-fork` branch; `main` still uses the older jayxcfgj fork. To roll back, run `git checkout main` and rerun the installer.
 
 This script will:
 - Update system and install dependencies
 - Build PipeWire ≥ 1.4.11 if needed
 - Install Rust toolchain
-- Build statime and inferno from source
+- Build statime and inferno from source (inferno ALSA plugin in release mode)
 - Configure network interface for PTP
 - Set up ALSA plugin and PipeWire integration
 - Optionally install netaudio, Cable, and Millisecond
@@ -133,6 +137,7 @@ The app was made with heavy usage of various LLMs.
 ## Credits
 
 - **Inferno & statime**: by [teodly](https://github.com/teodly) – the core audio/PTP implementation
+- **NetAudio fork**: [network-audio/inferno](https://github.com/network-audio/inferno) by the NetAudio organisation – NetAudio/ARC fixes and upstream integration used by this installer
 - **GUI**: by jayxcfgj – MIT licensed
 - **Inspired by**: [Sync67](https://github.com/jayxcfgj/sync67) by jayxcfgj
 

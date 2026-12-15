@@ -402,4 +402,14 @@ def get_statime_binary() -> Path:
 
 
 def get_inferno_plugin() -> Path:
-    return get_inferno_dir() / 'target' / 'debug' / 'libasound_module_pcm_inferno.so'
+    """Get the built ALSA plugin path, preferring a release build.
+
+    The installer builds the plugin in release mode; older/manual builds
+    left it in debug. The debug path stays the fallback so the settings
+    status can still report "not built" when neither exists.
+    """
+    inferno_dir = get_inferno_dir()
+    release_plugin = inferno_dir / 'target' / 'release' / 'libasound_module_pcm_inferno.so'
+    if release_plugin.exists():
+        return release_plugin
+    return inferno_dir / 'target' / 'debug' / 'libasound_module_pcm_inferno.so'
