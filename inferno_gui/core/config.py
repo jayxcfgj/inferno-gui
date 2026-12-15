@@ -8,7 +8,10 @@ import os
 import re
 from pathlib import Path
 from typing import Optional, Dict, Any
-import tomli
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python < 3.11
+    import tomli as tomllib
 import tomli_w
 
 logger = logging.getLogger(__name__)
@@ -183,7 +186,7 @@ class StatimeConfig:
         
         try:
             with open(self.config_path, 'rb') as f:
-                self._data = tomli.load(f)
+                self._data = tomllib.load(f)
             self._loaded = True
             return True
         except Exception as e:
