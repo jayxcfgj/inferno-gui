@@ -42,6 +42,8 @@ Thumbs.db
 # Project specific
 *.log
 *.tmp
+# Written by the installer from the source checkout's git state
+inferno_gui/build_metadata.json
 
 # Superpowers SDD workspace
 .superpowers/

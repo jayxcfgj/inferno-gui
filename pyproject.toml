@@ -55,7 +55,7 @@ where = ["."]
 include = ["inferno_gui*"]
 
 [tool.setuptools.package-data]
-"*" = ["assets/*"]
+"*" = ["assets/*", "*.json"]
 
 [tool.ruff]
 line-length = 100
