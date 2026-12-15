@@ -416,9 +416,15 @@ class SettingsTab(QWidget):
         # Which GUI build and which Inferno fork build this install runs
         # (see core.build_info).  Word-wrapped: the branch/repo text can
         # be long, and the right column must keep its button-driven width.
+        # The 300px floor makes the wrapped label's sizeHint height match
+        # its rendered height in the ~322px column; without it Qt measures
+        # the height at the label's narrow natural width, inflating the
+        # Config Files / right-column sizeHint and pushing the content
+        # past the derived default window height (scrollbar at startup).
         self.build_info_label = QLabel(format_build_info_text())
         self.build_info_label.setStyleSheet("color: #aaa; font-size: 11px;")
         self.build_info_label.setWordWrap(True)
+        self.build_info_label.setMinimumWidth(300)
         config_layout.addWidget(self.build_info_label)
 
         # ── Actions ──────────────────────────────────────────────
