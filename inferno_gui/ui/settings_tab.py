@@ -16,6 +16,8 @@ from inferno_gui.core.build_info import format_build_info_text
 from inferno_gui.core.config import (
     InfernoConfig,
     StatimeConfig,
+    apply_statime_role_settings,
+    detect_statime_section_prefix,
     get_actual_user_home,
     get_available_interfaces,
     get_interface_ip,
@@ -312,6 +314,15 @@ class SettingsTab(QWidget):
         self.announce_interval.setValue(1)
         self.announce_interval.setSuffix(" (log2 seconds)")
         adv_layout.addRow("Announce Interval:", self.announce_interval)
+
+        self.priority1 = QSpinBox()
+        self.priority1.setRange(0, 255)
+        self.priority1.setValue(251)
+        self.priority1.setToolTip(
+            "Lower value = higher priority (PTPv2 only; default 251). "
+            "PTPv1 always runs slave-only and can never become Grand Master."
+        )
+        adv_layout.addRow("Priority 1 (PTPv2 only):", self.priority1)
 
         self.log_level = QComboBox()
         for level in ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"]:
@@ -711,6 +722,12 @@ class SettingsTab(QWidget):
         if checked:
             version = 'v1' if button_id == 1 else 'v2'
             self.ptp_version_changed.emit(version)
+            self._update_priority_enabled()
+
+    def _update_priority_enabled(self) -> None:
+        """Priority 1 is PTPv2-only and locks while inferno is running."""
+        self.priority1.setEnabled(
+            self.ptp_v2_radio.isChecked() and self.iface_combo.isEnabled())
 
     def _update_ip_display(self):
         """Update IP address display for selected interface."""
@@ -870,8 +887,10 @@ SystemCallFilter=@clock
         self.ptp_domain.setValue(settings.value("ptp_domain", 0, type=int))
         self.sync_interval.setValue(settings.value("sync_interval", 0, type=int))
         self.announce_interval.setValue(settings.value("announce_interval", 1, type=int))
+        self.priority1.setValue(settings.value("priority1", 251, type=int))
         # Locked to trace: never restore a stored level (user-approved decision).
         self._lock_log_level()
+        self._update_priority_enabled()
 
     def _capture_original_values(self):
         """Capture current values as baseline for dirty tracking."""
@@ -885,6 +904,7 @@ SystemCallFilter=@clock
             'ptp_domain': self.ptp_domain.value(),
             'sync_interval': self.sync_interval.value(),
             'announce_interval': self.announce_interval.value(),
+            'priority1': self.priority1.value(),
             'log_level': self.log_level.currentText(),
             'interface': self.iface_combo.currentData(),
             'ptp_version': 'v1' if self.ptp_v1_radio.isChecked() else 'v2',
@@ -918,6 +938,7 @@ SystemCallFilter=@clock
             'ptp_domain': self.ptp_domain.value(),
             'sync_interval': self.sync_interval.value(),
             'announce_interval': self.announce_interval.value(),
+            'priority1': self.priority1.value(),
             'log_level': self.log_level.currentText(),
             'interface': self.iface_combo.currentData(),
             'ptp_version': 'v1' if self.ptp_v1_radio.isChecked() else 'v2',
@@ -936,6 +957,7 @@ SystemCallFilter=@clock
             self.ptp_domain,
             self.sync_interval,
             self.announce_interval,
+            self.priority1,
             self.log_level,
             self.iface_combo,
             self.ptp_v1_radio,
@@ -986,6 +1008,7 @@ SystemCallFilter=@clock
         settings.setValue("ptp_domain", self.ptp_domain.value())
         settings.setValue("sync_interval", self.sync_interval.value())
         settings.setValue("announce_interval", self.announce_interval.value())
+        settings.setValue("priority1", self.priority1.value())
         # Locked to trace (user-approved decision).
         settings.setValue("log_level", "TRACE")
         # Running under sudo the settings file would stay root-owned;
@@ -1036,6 +1059,9 @@ SystemCallFilter=@clock
                 try:
                     cfg = StatimeConfig(str(config_path))
                     if cfg.load():
+                        prefix = detect_statime_section_prefix(cfg)
+                        if prefix is None:
+                            continue  # Unrelated/malformed shape: leave untouched
                         # Handle both config formats (flat vs [global] section)
                         # Try flat format first (installed format)
                         if cfg.get('domain') is not None:
@@ -1080,6 +1106,13 @@ SystemCallFilter=@clock
                         except Exception:
                             pass  # Port shape mismatch: still save the rest
 
+                        if ptp_ver == 'v1':
+                            apply_statime_role_settings(cfg, slave_only=True)
+                        else:
+                            apply_statime_role_settings(
+                                cfg, slave_only=False,
+                                priority1=self.priority1.value())
+
                         cfg.save()
                 except Exception:
                     pass  # Ignore config update errors
@@ -1102,9 +1135,11 @@ SystemCallFilter=@clock
             self.ptp_domain.setValue(0)
             self.sync_interval.setValue(0)
             self.announce_interval.setValue(1)
+            self.priority1.setValue(251)
             self._lock_log_level()
             self.ptp_v2_radio.setChecked(True)
             self.save_settings()
+            self._update_priority_enabled()
 
     def set_interface(self, iface: str):
         """Set interface from control tab (programmatic — must not
@@ -1154,6 +1189,7 @@ SystemCallFilter=@clock
         # log_level stays disabled in every state (locked to trace).
         self.save_btn.setEnabled(enabled)
         self.reset_btn.setEnabled(enabled)
+        self._update_priority_enabled()
         
         # Visual indication
         if running:
