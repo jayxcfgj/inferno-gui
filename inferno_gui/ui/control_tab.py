@@ -16,6 +16,8 @@ from PyQt6.QtGui import QFont, QColor
 
 from inferno_gui.core.app_settings import user_settings
 from inferno_gui.core.config import (
+    apply_statime_role_settings,
+    detect_statime_section_prefix,
     get_statime_binary,
     get_default_statime_config,
     get_work_dir,
@@ -598,8 +600,8 @@ class ControlTab(QWidget):
             self._append_log("Please run the installation script first.")
             return
 
-        # Update config with selected interface
-        self._update_statime_config(config_file, iface)
+        # Update config with selected interface and PTP role
+        self._update_statime_config(config_file, iface, ptp_version)
 
         # BIND_IP follows the NIC (production DHCP fix — see
         # core.config.sync_bind_ip): PTP start is the moment inferno
@@ -662,15 +664,29 @@ class ControlTab(QWidget):
             self._reset_ptp_state()
             self._append_log("ERROR: PTP process failed to start or exited immediately")
 
-    def _update_statime_config(self, config_path: Path, interface: str):
-        """Update statime config with selected interface."""
+    def _update_statime_config(self, config_path: Path, interface: str,
+                               ptp_version: str):
+        """Update statime config with selected interface and PTP role.
+
+        PTP start enforces the role for the selected version (v1:
+        slave-only, v2: master-capable), so a stale config is corrected
+        even without opening/saving Settings.  priority1 stays owned by
+        Settings and is never written here.
+        """
         from inferno_gui.core.config import StatimeConfig
         try:
             cfg = StatimeConfig(str(config_path))
-            if cfg.load():
-                cfg.set_interface(interface)
-                cfg.save()
-                self._append_log(f"Updated config with interface: {interface}")
+            if not cfg.load():
+                return  # Missing config: never create it here
+            if detect_statime_section_prefix(cfg) is None:
+                self._append_log(
+                    "Warning: Could not update config: "
+                    "unrecognized statime config format")
+                return
+            cfg.set_interface(interface)
+            apply_statime_role_settings(cfg, slave_only=(ptp_version == 'v1'))
+            cfg.save()
+            self._append_log(f"Updated config with interface: {interface}")
         except Exception as e:
             self._append_log(f"Warning: Could not update config: {e}")
 
