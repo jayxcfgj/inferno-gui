@@ -226,7 +226,7 @@ class MainWindow(QMainWindow):
         
         inferno_github = QAction("Inferno GitHub", self)
         inferno_github.triggered.connect(
-            lambda: open_url_as_user("https://github.com/teodly/inferno"))
+            lambda: open_url_as_user("https://github.com/network-audio/inferno"))
         help_menu.addAction(inferno_github)
         
         statime_github = QAction("Statime GitHub", self)

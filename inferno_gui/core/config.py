@@ -236,6 +236,7 @@ class StatimeConfig:
     
     def set_interface(self, interface: str):
         """Set the network interface in the config."""
+        prefix = detect_statime_section_prefix(self)
         # Try to find and update interface in [[port]] array first
         ports = self._data.get('port')
         if isinstance(ports, list):
@@ -243,13 +244,19 @@ class StatimeConfig:
                 if isinstance(port, dict) and 'interface' in port:
                     port['interface'] = interface
                     return
+            if (prefix == '' and ports and isinstance(ports[0], dict)
+                    and 'interface' not in ports[0]):
+                ports[0]['interface'] = interface
+                return
         # Fallback: try common locations
         for key in ('global.interface', 'interface', 'port.interface'):
             if self.get(key) is not None:
                 self.set(key, interface)
                 return
-        # Default to global.interface
-        self.set('global.interface', interface)
+        if prefix == 'global.':
+            self.set('global.interface', interface)
+        else:
+            self.set('interface', interface)
     
     def get_interface(self) -> Optional[str]:
         """Get the configured network interface."""

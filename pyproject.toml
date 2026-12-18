@@ -46,9 +46,9 @@ dev = [
 inferno-gui = "inferno_gui.main:main"
 
 [project.urls]
-Homepage = "https://github.com/teodly/inferno"
-Repository = "https://github.com/teodly/inferno"
-Issues = "https://github.com/teodly/inferno/issues"
+Homepage = "https://github.com/jayxcfgj/inferno-gui"
+Repository = "https://github.com/jayxcfgj/inferno-gui"
+Issues = "https://github.com/jayxcfgj/inferno-gui/issues"
 
 [tool.setuptools.packages.find]
 where = ["."]

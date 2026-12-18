@@ -277,7 +277,7 @@ preflight_check_fork_conflicts() {
     for conflict in "${conflicts[@]}"; do
         log_error "  $conflict"
     done
-    log_error "On this branch the Inferno GUI is the sole manager of the PipeWire"
+    log_error "Inferno GUI is the sole manager of the PipeWire"
     log_error "nodes Inferno_sink/Inferno_source (created via pw-cli at PTP start)."
     log_error "The file(s) above come from the network-audio fork's install.sh"
     log_error "--pipewire/ALSA setup and would duplicate/conflict with the GUI setup."
@@ -302,7 +302,7 @@ main() {
 This script will install and configure:
   • PipeWire (>= 1.4.11) - Audio server
   • statime           - PTP/IEEE 1588 daemon (Rust)
-  • inferno           - ALSA plugin for Dante/AES67 audio
+  • inferno           - ALSA plugin for Dante audio
   • Optional: netaudio, Cable, Millisecond
 
 Root privileges are required for system package installation and configuration.
@@ -1542,6 +1542,9 @@ step_optional_gui() {
         gui_src="$WORK_DIR/inferno-gui-repo"
     else
         gui_src="$(dirname "$0")"
+    fi
+    if [ -d "$gui_src" ]; then
+        gui_src="$(cd "$gui_src" && pwd -P)"
     fi
     # Bake the GUI checkout's branch and commit into the installed package:
     # an installed copy has no .git directory, so build info reads this

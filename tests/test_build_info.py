@@ -99,6 +99,34 @@ def test_run_git_uses_safe_directory_and_short_timeout(monkeypatch, tmp_path):
     assert kwargs["timeout"] == 2
 
 
+def test_run_git_resolves_symlink_for_safe_directory(monkeypatch, tmp_path):
+    """Git compares canonical paths, while -C keeps the caller's path."""
+    import inferno_gui.core.build_info as build_info
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(repo, target_is_directory=True)
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="main\n", stderr="")
+
+    monkeypatch.setattr(build_info.subprocess, "run", fake_run)
+
+    assert build_info._run_git(alias, "rev-parse", "HEAD") == "main"
+    assert calls[0] == [
+        "git",
+        "-c",
+        f"safe.directory={repo.resolve()}",
+        "-C",
+        str(alias),
+        "rev-parse",
+        "HEAD",
+    ]
+
+
 @pytest.mark.parametrize(
     "error",
     [

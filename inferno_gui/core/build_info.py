@@ -72,11 +72,15 @@ def _run_git(repo_dir: Path, *args: str) -> str | None:
     installation — is swallowed so the About view always renders.
     """
     try:
+        safe_dir = repo_dir.resolve()
+    except OSError:
+        safe_dir = repo_dir
+    try:
         result = subprocess.run(
             [
                 "git",
                 "-c",
-                f"safe.directory={repo_dir}",
+                f"safe.directory={safe_dir}",
                 "-C",
                 str(repo_dir),
                 *args,

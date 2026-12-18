@@ -107,6 +107,29 @@ def test_missing_file_returns_false_and_is_not_created(tmp_path):
     assert not path.exists()
 
 
+def test_set_interface_populates_first_flat_port_without_interface(tmp_path):
+    path = tmp_path / "flat-port.toml"
+    path.write_text('[[port]]\nsync-interval = 0\n')
+    cfg = _load(path)
+
+    cfg.set_interface("eth1")
+
+    assert cfg.get("port")[0]["interface"] == "eth1"
+    assert cfg.get("global.interface") is None
+    assert cfg.get("interface") is None
+
+
+def test_set_interface_defaults_to_top_level_for_flat_config(tmp_path):
+    path = tmp_path / "flat-domain.toml"
+    path.write_text("domain = 0\n")
+    cfg = _load(path)
+
+    cfg.set_interface("eth1")
+
+    assert cfg.get("interface") == "eth1"
+    assert cfg.get("global.interface") is None
+
+
 def test_detect_prefix_recognizes_flat_and_legacy(tmp_path):
     flat_domain = tmp_path / "flat-domain.toml"
     flat_domain.write_text("domain = 0\n")

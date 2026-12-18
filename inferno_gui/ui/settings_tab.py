@@ -1063,18 +1063,19 @@ SystemCallFilter=@clock
                         if prefix is None:
                             continue  # Unrelated/malformed shape: leave untouched
                         # Handle both config formats (flat vs [global] section)
-                        # Try flat format first (installed format)
-                        if cfg.get('domain') is not None:
-                            cfg.set('domain', self.ptp_domain.value())
-                        else:
+                        if prefix == 'global.':
                             cfg.set('global.domain', self.ptp_domain.value())
-                        
-                        if cfg.get('loglevel') is not None:
-                            cfg.set('loglevel', "trace")
-                        elif cfg.get('global.log_level') is not None:
-                            cfg.set('global.log_level', "trace")
+                            if cfg.get('global.loglevel') is not None:
+                                cfg.set('global.loglevel', "trace")
+                            else:
+                                cfg.set('global.log_level', "trace")
                         else:
-                            cfg.set('log_level', "trace")
+                            cfg.set('domain', self.ptp_domain.value())
+                            if (cfg.get('log_level') is not None
+                                    and cfg.get('loglevel') is None):
+                                cfg.set('log_level', "trace")
+                            else:
+                                cfg.set('loglevel', "trace")
                         
                         # Port settings - use hyphenated names as statime
                         # expects.  The installer templates write a [port]

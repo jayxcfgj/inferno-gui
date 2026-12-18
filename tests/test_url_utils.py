@@ -243,7 +243,7 @@ def test_help_menu_opens_links_via_helper(qt_offscreen, monkeypatch):
 
     captured = _capture_start_detached(monkeypatch)
     for title, url in (
-        ("Inferno GitHub", "https://github.com/teodly/inferno"),
+        ("Inferno GitHub", "https://github.com/network-audio/inferno"),
         ("Statime GitHub", "https://github.com/teodly/statime"),
     ):
         captured.clear()

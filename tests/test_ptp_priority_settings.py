@@ -240,6 +240,79 @@ def test_save_writes_role_and_priority_flat(
         assert data["port"][0]["interface"] == "eth0"
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        '[[port]]\ninterface = "eth0"\n',
+        'domain = 0\n\n[[port]]\ninterface = "eth0"\n',
+    ],
+    ids=["port-only", "missing-loglevel"],
+)
+def test_save_flat_config_with_missing_optional_keys_stays_flat(
+        user_home, monkeypatch, silenced_dialogs, content):
+    _make_tab(monkeypatch, user_home)
+    import tomllib
+
+    from inferno_gui.core.config import get_default_statime_config
+    from inferno_gui.ui.settings_tab import SettingsTab
+
+    _write_statime_configs(content, content)
+    st = SettingsTab()
+    _ensure_app().processEvents()
+    st.ptp_domain.setValue(7)
+    st.sync_interval.setValue(-1)
+    st.announce_interval.setValue(2)
+    st.priority1.setValue(42)
+    st.save_settings()
+
+    configs = {
+        ver: tomllib.loads(get_default_statime_config(ver).read_text())
+        for ver in ("v1", "v2")
+    }
+    assert configs["v1"]["slave-only"] is True
+    assert configs["v2"]["slave-only"] is False
+    assert "priority1" not in configs["v1"]
+    assert configs["v2"]["priority1"] == 42
+    for data in configs.values():
+        assert data["domain"] == 7
+        assert data["loglevel"] == "trace"
+        assert "log_level" not in data
+        assert "global" not in data
+        assert data["port"][0]["interface"] == "eth0"
+        assert data["port"][0]["sync-interval"] == -1
+        assert data["port"][0]["announce-interval"] == 2
+
+
+def test_save_legacy_global_with_canonical_loglevel_preserves_key(
+        user_home, monkeypatch, silenced_dialogs):
+    _make_tab(monkeypatch, user_home)
+    import tomllib
+
+    from inferno_gui.core.config import get_default_statime_config
+    from inferno_gui.ui.settings_tab import SettingsTab
+
+    content = (
+        "[global]\n"
+        "domain = 0\n"
+        'loglevel = "info"\n'
+        'interface = "eth0"\n'
+        "\n[port]\n"
+        "sync_interval = 0\n"
+        "announce_interval = 1\n"
+    )
+    _write_statime_configs(content, content)
+    st = SettingsTab()
+    _ensure_app().processEvents()
+    st.save_settings()
+
+    for ver in ("v1", "v2"):
+        data = tomllib.loads(get_default_statime_config(ver).read_text())
+        assert data["global"]["loglevel"] == "trace"
+        assert "log_level" not in data["global"]
+        assert "loglevel" not in data
+        assert "log_level" not in data
+
+
 def test_save_writes_role_and_priority_legacy_global(
         user_home, monkeypatch, silenced_dialogs):
     _make_tab(monkeypatch, user_home)

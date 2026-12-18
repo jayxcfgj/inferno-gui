@@ -4,6 +4,7 @@ The installer clones network-audio/inferno (dev), builds the ALSA plugin in
 release mode from the repository root, and refuses to run when leftovers from
 the fork's own install.sh --pipewire setup are present.
 """
+import os
 import re
 import shlex
 import subprocess
@@ -209,6 +210,90 @@ def test_gui_install_bakes_gui_build_metadata_from_git_state():
     assert "$gui_dest/inferno_gui/build_metadata.json" in body
     assert '"branch"' in body
     assert '"commit"' in body
+
+
+def _run_optional_gui(
+    checkout: Path, work_dir: Path, git_calls: Path
+) -> subprocess.CompletedProcess:
+    """Run the real GUI step in test mode with Git as the only fake boundary."""
+    bin_dir = work_dir / "bin"
+    bin_dir.mkdir(parents=True)
+    fake_git = bin_dir / "git"
+    fake_git.write_text(
+        "#!/bin/bash\n"
+        'printf \'%s\\n\' "$*" >> "$GIT_CALLS"\n'
+        'if [[ "$*" == *"--abbrev-ref HEAD"* ]]; then\n'
+        "    printf 'test-branch\\n'\n"
+        "else\n"
+        "    printf 'abc1234\\n'\n"
+        "fi\n",
+        encoding="utf-8",
+    )
+    fake_git.chmod(0o755)
+
+    definition = "step_optional_gui() {" + _section("step_optional_gui() {") + "\n}"
+    script = "\n".join(
+        (
+            "set -euo pipefail",
+            "TEST_MODE=true",
+            f"WORK_DIR={shlex.quote(str(work_dir))}",
+            'SUDO_USER_VAL="tester"',
+            'log_step() { :; }',
+            'log_info() { printf \'%s\\n\' "$*"; }',
+            'log_success() { :; }',
+            'run_cmd_sudo() { :; }',
+            'run_as_user() { :; }',
+            definition,
+            "step_optional_gui",
+        )
+    )
+    return subprocess.run(
+        ["bash", "-c", script, "./install_inferno.sh"],
+        cwd=checkout,
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "GIT_CALLS": str(git_calls),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_gui_install_canonicalizes_relative_checkout_for_git(tmp_path):
+    """A normal `cd repo && sudo ./install_inferno.sh` must not pass `.` to Git."""
+    checkout = tmp_path / "checkout"
+    (checkout / "inferno_gui").mkdir(parents=True)
+    work_dir = tmp_path / "work"
+    git_calls = tmp_path / "git-calls"
+
+    proc = _run_optional_gui(checkout, work_dir, git_calls)
+
+    assert proc.returncode == 0, proc.stderr
+    root = str(checkout.resolve())
+    assert git_calls.read_text().splitlines() == [
+        f"-c safe.directory={root} -C {root} rev-parse --abbrev-ref HEAD",
+        f"-c safe.directory={root} -C {root} rev-parse --short HEAD",
+    ]
+    assert "branch=test-branch, commit=abc1234" in proc.stdout
+
+
+def test_gui_install_test_mode_preserves_missing_standalone_clone_path(tmp_path):
+    """A dry-run standalone install has no clone directory to canonicalize."""
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    work_dir = tmp_path / "work"
+    git_calls = tmp_path / "git-calls"
+
+    proc = _run_optional_gui(checkout, work_dir, git_calls)
+
+    assert proc.returncode == 0, proc.stderr
+    missing = str(work_dir / "inferno-gui-repo")
+    assert git_calls.read_text().splitlines() == [
+        f"-c safe.directory={missing} -C {missing} rev-parse --abbrev-ref HEAD",
+        f"-c safe.directory={missing} -C {missing} rev-parse --short HEAD",
+    ]
 
 
 def test_gui_install_writes_metadata_before_chown():
