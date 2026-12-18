@@ -50,11 +50,9 @@ Run the provided installation script:
 sudo ./install_inferno.sh
 ```
 
-> **Why our Inferno fork is used:** the installer clones the NetAudio organisation's fork, [network-audio/inferno](https://github.com/network-audio/inferno) (branch `dev`), instead of `jayxcfgj/inferno` (branch `fix/arc-rx-paging-netaudio`). It is a fork of [teodly/inferno](https://github.com/teodly/inferno) that contains the NetAudio/ARC fixes – legacy ARC channel pages ≤ 16 entries, channel lists independent of a running receiver, reliable subscription replies, hardened control protocol – plus extensive upstream changes. It also improves `usrvclock`/clock handling and offers an optional built-in PTPv1 implementation. PTP accuracy is unchanged: statime still comes from teodly's `inferno-dev` fork. The installer clones recursively because the fork vendors `usrvclock-rs`, `alsa-sys-all` and `searchfire`, and builds the ALSA plugin in release mode (`cargo build --release -p alsa_pcm_inferno`).
+> **Inferno fork:** the installer clones [network-audio/inferno](https://github.com/network-audio/inferno) (branch `dev`) and builds the ALSA plugin in release mode.
 >
 > **PipeWire stays under GUI control:** the GUI remains the only PipeWire node manager and creates the Inferno sink/source nodes when PTP starts. Do **not** use the fork's own `install.sh --pipewire` or its `50-inferno.conf` files (`~/.config/pipewire/pipewire.conf.d/50-inferno.conf`, `/etc/alsa/conf.d/50-inferno.conf`); they would conflict with the GUI-managed nodes. The installer aborts if these leftovers are found and prints cleanup instructions.
->
-> **Branch note:** `main` is now the network-audio fork (previously a separate `network-audio-fork` branch). To roll back to the previous release, run `git checkout v1.0.1` and rerun the installer. The **Settings** tab and the **About** dialog show the GUI, Inferno and Statime build info so you can confirm which builds are running. For fresh-install, verification, rollback, and warning details, see the [network-audio fork production guide](docs/NETWORK-AUDIO-FORK.md).
 
 **AES67 note:** Inferno implements the Dante protocol; it does not implement native AES67 streaming/multicast flows. AES67 interoperability works only indirectly when an AES67-enabled Dante device is present in the Dante network (PTPv2 is typically required).
 
