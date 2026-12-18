@@ -13,7 +13,6 @@ Run: QT_QPA_PLATFORM=offscreen python -m pytest tests/test_ptp_priority_settings
 """
 import os
 import sys
-from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -214,9 +213,10 @@ def test_priority1_dirty_tracking(user_home, monkeypatch, silenced_dialogs):
 def test_save_writes_role_and_priority_flat(
         user_home, monkeypatch, silenced_dialogs):
     _make_tab(monkeypatch, user_home)
+    import tomllib
+
     from inferno_gui.core.config import get_default_statime_config
     from inferno_gui.ui.settings_tab import SettingsTab
-    import tomllib
 
     _write_statime_configs(FLAT_CONFIG, FLAT_CONFIG)
     st = SettingsTab()
@@ -243,9 +243,10 @@ def test_save_writes_role_and_priority_flat(
 def test_save_writes_role_and_priority_legacy_global(
         user_home, monkeypatch, silenced_dialogs):
     _make_tab(monkeypatch, user_home)
+    import tomllib
+
     from inferno_gui.core.config import get_default_statime_config
     from inferno_gui.ui.settings_tab import SettingsTab
-    import tomllib
 
     _write_statime_configs(INSTALLER_TEMPLATE_V1, INSTALLER_TEMPLATE_V2)
     st = SettingsTab()
