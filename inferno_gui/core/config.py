@@ -267,6 +267,40 @@ class StatimeConfig:
         return None
 
 
+def detect_statime_section_prefix(cfg: StatimeConfig) -> str | None:
+    """Detect whether a statime config stores global keys at top level or under [global].
+
+    Returns 'global.' for legacy [global] configs, '' for flat configs
+    (top-level domain/loglevel or a [[port]] array), and None for
+    unrecognized/unrelated shapes.
+    """
+    if isinstance(cfg.get('global'), dict):
+        return 'global.'
+    if cfg.get('domain') is not None or cfg.get('loglevel') is not None:
+        return ''
+    if isinstance(cfg.get('port'), list):
+        return ''
+    return None
+
+
+def apply_statime_role_settings(cfg: StatimeConfig, *, slave_only: bool,
+                                priority1: int | None = None) -> bool:
+    """Set the canonical slave-only/priority1 keys on a loaded statime config.
+
+    Uses the flat or legacy [global] layout detected by
+    detect_statime_section_prefix(). priority1 is only written when not None.
+    Returns False for unrecognized/unrelated config shapes, leaving the
+    in-memory config unchanged. Never reads or writes the file itself.
+    """
+    prefix = detect_statime_section_prefix(cfg)
+    if prefix is None:
+        return False
+    cfg.set(f'{prefix}slave-only', bool(slave_only))
+    if priority1 is not None:
+        cfg.set(f'{prefix}priority1', priority1)
+    return True
+
+
 def get_available_interfaces() -> list:
     """Get list of available network interfaces (excluding loopback)."""
     import subprocess
