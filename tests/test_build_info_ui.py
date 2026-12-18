@@ -1,10 +1,10 @@
 # tests/test_build_info_ui.py
 """Build info in the Settings tab and the About dialog.
 
-The Settings tab shows the two-line build info inside the Config Files
+The Settings tab shows the three-line build info inside the Config Files
 group (after the ALSA plugin status) and the About dialog shows the same
-text under the version label, so users can tell which GUI build and
-which Inferno fork build they are running.
+text under the version label, so users can tell which GUI build, which
+Inferno fork build and which Statime build they are running.
 
 Run: QT_QPA_PLATFORM=offscreen python3 -m pytest tests/test_build_info_ui.py -q
 """
@@ -21,10 +21,11 @@ from PyQt6.QtWidgets import QApplication, QGroupBox, QLabel
 # garbage-collected immediately, which aborts later widget construction.
 _app = QApplication.instance() or QApplication(sys.argv)
 
-# Exact two-line text the UI must display (format_build_info_text shape).
+# Exact three-line text the UI must display (format_build_info_text shape).
 BUILD_INFO_TEXT = (
     "GUI: network-audio-fork @ bc05f29\n"
-    "Inferno: network-audio/inferno dev @ 4e1ba25 (release)"
+    "Inferno: network-audio/inferno dev @ 4e1ba25 (release)\n"
+    "Statime: teodly/statime inferno-dev @ 244f20a"
 )
 
 # The About dialog's fixed size (tests/test_about_dialog.py geometry probe).
@@ -95,7 +96,7 @@ def test_settings_build_info_label(user_home, monkeypatch):
 
 
 def test_about_build_info_label(user_home, monkeypatch):
-    """About dialog: a label with the same two-line build info text."""
+    """About dialog: a label with the same three-line build info text."""
     monkeypatch.setattr(
         "inferno_gui.ui.about_dialog.format_build_info_text",
         lambda: BUILD_INFO_TEXT,

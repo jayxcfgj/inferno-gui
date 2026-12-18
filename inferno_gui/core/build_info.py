@@ -1,4 +1,4 @@
-"""Build metadata for the GUI itself and for the Inferno fork it manages.
+"""Build metadata for the GUI itself, the Inferno fork and Statime.
 
 An installed copy has no ``.git`` directory: the installer writes
 ``inferno_gui/build_metadata.json`` next to the package, and that file is
@@ -14,7 +14,11 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from inferno_gui.core.config import get_inferno_dir, get_inferno_plugin
+from inferno_gui.core.config import (
+    get_inferno_dir,
+    get_inferno_plugin,
+    get_statime_dir,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +51,15 @@ class InfernoInfo:
     commit: str
     plugin_mode: str
     plugin_path: str
+
+
+@dataclass(frozen=True)
+class StatimeInfo:
+    """Build state of the managed Statime PTP daemon checkout."""
+
+    repo: str
+    branch: str
+    commit: str
 
 
 def _run_git(repo_dir: Path, *args: str) -> str | None:
@@ -189,16 +202,30 @@ def get_inferno_build_info(
     )
 
 
-def format_build_info_lines() -> tuple[str, str]:
-    """Two display lines for the About/settings view."""
+def get_statime_build_info(statime_dir: Path | None = None) -> StatimeInfo:
+    """Return the managed Statime fork's remote label, branch and commit."""
+    directory = Path(statime_dir) if statime_dir is not None else get_statime_dir()
+
+    remote = _run_git(directory, "remote", "get-url", "origin")
+    repo = _parse_repo_label(remote) if remote else UNKNOWN
+    branch = _run_git(directory, "rev-parse", "--abbrev-ref", "HEAD") or UNKNOWN
+    commit = _run_git(directory, "rev-parse", "--short", "HEAD") or UNKNOWN
+
+    return StatimeInfo(repo=repo, branch=branch, commit=commit)
+
+
+def format_build_info_lines() -> tuple[str, str, str]:
+    """Three display lines for the About/settings view."""
     gui = get_gui_build_info()
     inferno = get_inferno_build_info()
+    statime = get_statime_build_info()
     return (
         f"GUI: {gui.branch} @ {gui.commit}",
         f"Inferno: {inferno.repo} {inferno.branch} @ {inferno.commit} ({inferno.plugin_mode})",
+        f"Statime: {statime.repo} {statime.branch} @ {statime.commit}",
     )
 
 
 def format_build_info_text() -> str:
-    """The two build info lines joined by a newline."""
+    """The three build info lines joined by a newline."""
     return "\n".join(format_build_info_lines())

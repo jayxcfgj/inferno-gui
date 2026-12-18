@@ -46,7 +46,7 @@ ASSETS = Path(__file__).resolve().parents[1] / "inferno_gui" / "assets"
 SVG_PATH = ASSETS / "about_header.svg"
 
 EXPECTED_LINKS = (
-    ("Inferno GitHub", "https://github.com/teodly/inferno"),
+    ("Inferno GitHub", "https://github.com/network-audio/inferno"),
     ("Statime GitHub", "https://github.com/teodly/statime"),
     ("Inferno GUI GitHub", "https://github.com/jayxcfgj/inferno-gui"),
 )
@@ -142,3 +142,20 @@ def test_dialog_fits_all_link_buttons(qt_offscreen):
         assert btn.isVisibleTo(dlg), f"{text} must be visible"
         assert dlg.rect().contains(btn.geometry()), \
             f"{text} clipped: {btn.geometry()} outside {dlg.rect()}"
+
+
+# ── (e) Der gesamte Inhalt passt in die feste Dialoggröße ────────
+def test_dialog_content_fits_fixed_size(qt_offscreen):
+    """Auch mit dreizeiliger Build-Info bleibt jedes sichtbare Label und
+    jeder Button vollständig innerhalb der festen 460x520-Fläche."""
+    dlg = AboutDialog()
+    dlg.show()
+    _get_app().processEvents()
+
+    assert (dlg.width(), dlg.height()) == (460, 520), \
+        f"fixed size changed: {dlg.width()}x{dlg.height()}"
+    for child in dlg.findChildren(QLabel) + dlg.findChildren(QPushButton):
+        if not child.isVisible():
+            continue
+        assert dlg.rect().contains(child.geometry()), \
+            f"{child.text()!r} clipped: {child.geometry()} outside {dlg.rect()}"

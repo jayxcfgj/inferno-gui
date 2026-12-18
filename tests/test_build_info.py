@@ -1,11 +1,12 @@
 # tests/test_build_info.py
-"""Build metadata for the GUI and the Inferno fork.
+"""Build metadata for the GUI, the Inferno fork and Statime.
 
 An installed copy has no .git directory, so the installer writes
 inferno_gui/build_metadata.json next to the package. That file wins when
 it is valid; otherwise the build info comes from live `git` queries and
-falls back to "unknown". The About/settings view renders two lines:
-which GUI build and which Inferno fork build is in use.
+falls back to "unknown". The About/settings view renders three lines:
+which GUI build, which Inferno fork build and which Statime build is in
+use.
 
 Run: python3 -m pytest tests/test_build_info.py -q
 """
@@ -23,11 +24,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from inferno_gui.core.build_info import (  # noqa: E402
     InfernoInfo,
     RepoInfo,
+    StatimeInfo,
     _parse_repo_label,
     format_build_info_lines,
     format_build_info_text,
     get_gui_build_info,
     get_inferno_build_info,
+    get_statime_build_info,
 )
 
 PLUGIN_NAME = "libasound_module_pcm_inferno.so"
@@ -263,6 +266,24 @@ def test_inferno_unknown_without_git(tmp_path):
     assert info.plugin_path == str(plugin)
 
 
+# ── Statime build info ───────────────────────────────────────────
+def test_statime_repo_label_read_from_origin(git_repo):
+    _git(git_repo, "remote", "add", "origin",
+         "https://github.com/teodly/statime.git")
+
+    info = get_statime_build_info(statime_dir=git_repo)
+
+    assert info.repo == "teodly/statime"
+    assert info.branch == "test-branch"
+    assert info.commit == _short_head(git_repo)
+
+
+def test_statime_unknown_without_git(tmp_path):
+    info = get_statime_build_info(statime_dir=tmp_path / "missing")
+
+    assert (info.repo, info.branch, info.commit) == ("unknown", "unknown", "unknown")
+
+
 # ── Formatting ────────────────────────────────────────────────────
 def test_exact_formatted_lines(monkeypatch):
     import inferno_gui.core.build_info as build_info
@@ -276,11 +297,20 @@ def test_exact_formatted_lines(monkeypatch):
         build_info,
         "get_inferno_build_info",
         lambda: InfernoInfo(
-            repo="teodly/inferno",
-            branch="master",
+            repo="network-audio/inferno",
+            branch="dev",
             commit="def5678",
             plugin_mode="release",
             plugin_path="/home/user/audio-inferno/inferno/target/release/x.so",
+        ),
+    )
+    monkeypatch.setattr(
+        build_info,
+        "get_statime_build_info",
+        lambda: StatimeInfo(
+            repo="teodly/statime",
+            branch="inferno-dev",
+            commit="1234567",
         ),
     )
 
@@ -288,11 +318,13 @@ def test_exact_formatted_lines(monkeypatch):
 
     assert lines == (
         "GUI: network-audio-fork @ abc1234",
-        "Inferno: teodly/inferno master @ def5678 (release)",
+        "Inferno: network-audio/inferno dev @ def5678 (release)",
+        "Statime: teodly/statime inferno-dev @ 1234567",
     )
     assert format_build_info_text() == (
         "GUI: network-audio-fork @ abc1234\n"
-        "Inferno: teodly/inferno master @ def5678 (release)"
+        "Inferno: network-audio/inferno dev @ def5678 (release)\n"
+        "Statime: teodly/statime inferno-dev @ 1234567"
     )
 
 
@@ -303,3 +335,5 @@ def test_dataclasses_are_frozen():
         InfernoInfo(
             repo="r", branch="b", commit="c", plugin_mode="debug", plugin_path="p"
         ).plugin_path = "other"
+    with pytest.raises(FrozenInstanceError):
+        StatimeInfo(repo="r", branch="b", commit="c").commit = "other"

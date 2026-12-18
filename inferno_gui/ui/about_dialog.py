@@ -20,7 +20,7 @@ from inferno_gui.ui.url_utils import open_url_as_user
 # open_url_as_user (the GUI runs as root; QDesktopServices would
 # launch the browser in root's session, where nothing opens).
 _GITHUB_LINKS = (
-    ('Inferno GitHub', 'https://github.com/teodly/inferno'),
+    ('Inferno GitHub', 'https://github.com/network-audio/inferno'),
     ('Statime GitHub', 'https://github.com/teodly/statime'),
     ('Inferno GUI GitHub', 'https://github.com/jayxcfgj/inferno-gui'),
 )
@@ -98,9 +98,9 @@ class AboutDialog(QDialog):
         ver.setStyleSheet('color: #888;')
         layout.addWidget(ver)
 
-        # Which GUI build and which Inferno fork build is in use (two
-        # lines; see core.build_info).  Kept small and centered directly
-        # under the version.
+        # Which GUI build, which Inferno fork build and which Statime
+        # build is in use (three lines; see core.build_info).  Kept small
+        # and centered directly under the version.
         build_info = QLabel(format_build_info_text())
         build_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
         build_info.setStyleSheet('color: #666; font-size: 10px;')
