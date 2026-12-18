@@ -1,6 +1,6 @@
 __version__ = "1.0.1"
 __app_name__ = "Inferno GUI"
-__description__ = "A Linux desktop tool for managing Inferno Dante/AES67 virtual soundcard with PipeWire."
+__description__ = "A Linux desktop tool for managing Inferno, an unofficial Dante virtual soundcard, with PipeWire."
 __license__ = "MIT"
 __author__ = "jacob"
 __inferno_author__ = "teodly"

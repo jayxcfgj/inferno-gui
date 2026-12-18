@@ -1,4 +1,4 @@
-"""Inferno GUI - A Linux desktop tool for managing Inferno Dante/AES67 virtual soundcard."""
+"""Inferno GUI - A Linux desktop tool for managing Inferno, an unofficial Dante virtual soundcard, with PipeWire."""
 
 import os
 

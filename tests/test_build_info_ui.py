@@ -14,8 +14,12 @@ import sys
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from pathlib import Path
+
 import pytest
 from PyQt6.QtWidgets import QApplication, QGroupBox, QLabel
+
+ROOT = Path(__file__).resolve().parent.parent
 
 # Hold a module-level reference: a temporary QApplication() expression is
 # garbage-collected immediately, which aborts later widget construction.
@@ -113,3 +117,18 @@ def test_about_build_info_label(user_home, monkeypatch):
     assert (dlg.width(), dlg.height()) == ABOUT_SIZE, (
         f"fixed size changed: {dlg.width()}x{dlg.height()}"
     )
+
+
+def test_description_uses_dante_only_wording():
+    """The product description presents Inferno as an unofficial Dante
+    virtual soundcard; pyproject metadata matches and drops the AES67
+    keyword."""
+    from inferno_gui.core.version import __description__
+
+    assert __description__ == (
+        "A Linux desktop tool for managing Inferno, an unofficial Dante "
+        "virtual soundcard, with PipeWire."
+    )
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert f'description = "{__description__}"' in pyproject
+    assert '"aes67"' not in pyproject

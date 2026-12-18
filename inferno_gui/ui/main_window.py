@@ -140,7 +140,7 @@ class MainWindow(QMainWindow):
             painter.end()
             self.tray_icon.setIcon(QIcon(pixmap))
         
-        self.tray_icon.setToolTip(f"{__app_name__} - Dante/AES67 Virtual Soundcard")
+        self.tray_icon.setToolTip(f"{__app_name__} - Dante Virtual Soundcard")
         
         # Tray menu
         tray_menu = QMenu()

@@ -159,3 +159,20 @@ def test_dialog_content_fits_fixed_size(qt_offscreen):
             continue
         assert dlg.rect().contains(child.geometry()), \
             f"{child.text()!r} clipped: {child.geometry()} outside {dlg.rect()}"
+
+
+# ── (f) Header-Wortlaut: nur Dante, kein AES67 ───────────────────
+def test_header_svg_uses_dante_only_caption():
+    """Inferno is described as a Dante virtual soundcard — the header
+    must not advertise AES67."""
+    svg = SVG_PATH.read_text()
+    assert "Dante Virtual Soundcard Controller" in svg
+    assert "AES67" not in svg
+
+
+def test_header_png_fallback_renders(qt_offscreen):
+    """Das PNG-Fallback ist vorhanden und rendert in Header-Größe."""
+    pm = QPixmap(str(ASSETS / "about_header.png"))
+    assert not pm.isNull(), "PNG fallback does not render"
+    assert pm.width() == 400 and pm.height() == 160, \
+        f"unexpected PNG size: {pm.width()}x{pm.height()}"

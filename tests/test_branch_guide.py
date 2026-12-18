@@ -20,18 +20,20 @@ def _guide() -> str:
 def test_guide_fresh_install_commands():
     guide = _guide()
     for command in (
-        "git clone -b network-audio-fork https://github.com/jayxcfgj/inferno-gui.git",
+        "git clone https://github.com/jayxcfgj/inferno-gui.git",
         "cd inferno-gui",
         "sudo ./install_inferno.sh",
     ):
         assert command in guide, f"missing fresh-install command: {command}"
+    assert "-b network-audio-fork" not in guide, \
+        "main is the network-audio fork now; no branch clone flag expected"
 
 
 def test_guide_existing_checkout_commands():
     guide = _guide()
     for command in (
         "git fetch origin",
-        "git checkout network-audio-fork",
+        "git checkout main",
         "git pull --ff-only",
         "sudo ./install_inferno.sh",
     ):
@@ -44,17 +46,21 @@ def test_guide_verify_commands_and_build_info():
         "readlink -f /usr/lib/x86_64-linux-gnu/alsa-lib/libasound_module_pcm_inferno.so",
         "git -C ~/audio-inferno/inferno remote -v",
         "git -C ~/audio-inferno/inferno log -1 --oneline",
+        "git -C ~/audio-inferno/statime remote -v",
+        "git -C ~/audio-inferno/statime log -1 --oneline",
         "aplay -L | grep inferno",
         "sudo inferno-gui",
     ):
         assert command in guide, f"missing verification command: {command}"
     assert "release" in guide
     assert "Settings" in guide and "About" in guide
+    for line in ("GUI:", "Inferno:", "Statime:"):
+        assert line in guide, f"build info must mention {line}"
 
 
 def test_guide_rollback_commands():
     guide = _guide()
-    assert "git checkout main" in guide
+    assert "git checkout v1.0.1" in guide
     assert "sudo ./install_inferno.sh" in guide
     # The rollback section must tell the user to rerun the installer.
     rollback_idx = guide.lower().index("rollback")

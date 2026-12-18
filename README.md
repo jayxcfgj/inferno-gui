@@ -1,6 +1,6 @@
 # Inferno GUI
 
-A Linux desktop application for easy installing and managing **Inferno** – a Dante/AES67 virtual soundcard alternative for Linux using PipeWire.
+A Linux desktop application for easy installing and managing **Inferno** – an unofficial Dante virtual soundcard for Linux using PipeWire.
 
 ## Features
 
@@ -31,7 +31,7 @@ A Linux desktop application for easy installing and managing **Inferno** – a D
 | PyQt6 | ≥ 6.5 | GUI Framework |
 | PipeWire | ≥ 1.4.11 | Audio backend |
 | statime | (built from source) | PTP/IEEE 1588 daemon |
-| inferno | built from source (`network-audio/inferno`, branch `dev`) | ALSA plugin for Dante/AES67 |
+| inferno | built from source (`network-audio/inferno`, branch `dev`) | ALSA plugin for Dante |
 | linuxptp tools | Optional | ptp4l alternative |
 
 > **Installation script requirements:** Debian/Ubuntu-based (Linux Mint tested). Uses `apt` package manager and Debian-style library paths.
@@ -54,7 +54,9 @@ sudo ./install_inferno.sh
 >
 > **PipeWire stays under GUI control:** the GUI remains the only PipeWire node manager and creates the Inferno sink/source nodes when PTP starts. Do **not** use the fork's own `install.sh --pipewire` or its `50-inferno.conf` files (`~/.config/pipewire/pipewire.conf.d/50-inferno.conf`, `/etc/alsa/conf.d/50-inferno.conf`); they would conflict with the GUI-managed nodes. The installer aborts if these leftovers are found and prints cleanup instructions.
 >
-> **Branch note:** this is the separate `network-audio-fork` branch; `main` still uses the older jayxcfgj fork. To roll back, run `git checkout main` and rerun the installer. For fresh-install, verification, rollback, and warning details, see the [network-audio fork production guide](docs/NETWORK-AUDIO-FORK.md).
+> **Branch note:** `main` is now the network-audio fork (previously a separate `network-audio-fork` branch). To roll back to the previous release, run `git checkout v1.0.1` and rerun the installer. The **Settings** tab and the **About** dialog show the GUI, Inferno and Statime build info so you can confirm which builds are running. For fresh-install, verification, rollback, and warning details, see the [network-audio fork production guide](docs/NETWORK-AUDIO-FORK.md).
+
+**AES67 note:** Inferno implements the Dante protocol; it does not implement native AES67 streaming/multicast flows. AES67 interoperability works only indirectly when an AES67-enabled Dante device is present in the Dante network (PTPv2 is typically required).
 
 This script will:
 - Update system and install dependencies

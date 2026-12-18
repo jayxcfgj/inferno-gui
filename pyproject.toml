@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "inferno-gui"
 version = "1.0.1"
-description = "A Linux desktop tool for managing Inferno Dante/AES67 virtual soundcard with PipeWire"
+description = "A Linux desktop tool for managing Inferno, an unofficial Dante virtual soundcard, with PipeWire."
 readme = "README.md"
 license = {text = "MIT"}
 authors = [
@@ -14,7 +14,7 @@ authors = [
 maintainers = [
     {name = "jacob", email = "jacob@example.com"}
 ]
-keywords = ["audio", "dante", "aes67", "ptp", "pipewire", "inferno", "statime", "linux"]
+keywords = ["audio", "dante", "ptp", "pipewire", "inferno", "statime", "linux"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: X11 Applications :: Qt",
