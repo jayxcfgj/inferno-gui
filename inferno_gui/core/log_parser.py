@@ -15,6 +15,7 @@ from inferno_gui.core.sync_state import display_state
 
 class LogSeverity(Enum):
     INFO = "info"
+    HINT = "hint"
     WARNING = "warning"
     ERROR = "error"
 
@@ -54,6 +55,16 @@ STATIME_PATTERNS = [
     },
 ]
 
+_LEVEL_RE = re.compile(
+    r'^(?:\[\d{2}:\d{2}:\d{2}(?:\.\d+)?\]\s+)?\S+\s+'
+    r'(TRACE|DEBUG|INFO|WARN|ERROR)\s'
+)
+_BENIGN_WARN_PATTERNS = (
+    re.compile(r'GUARD: detected abrupt change: .*?delaying send'),
+    re.compile(r'Intermediate interclock measurement: rejecting delay '),
+    re.compile(r'Unexpected DelayResp v1 message'),
+)
+
 
 class StatimeLogParser:
     """Parses and filters statime log output."""
@@ -66,6 +77,7 @@ class StatimeLogParser:
         self._counters = {
             'errors': 0,
             'warnings': 0,
+            'hints': 0,
             'state_changes': 0,
         }
         self._last_entry: Optional[ParsedLogEntry] = None
@@ -85,19 +97,27 @@ class StatimeLogParser:
         
         # Severity comes from the log level prefix, not from message text
         # (e.g. a "ParseError" in a TRACE line is still INFO)
-        level_match = re.match(r'^\S+\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s', line)
+        level_match = _LEVEL_RE.match(line)
+        display_line = line
         if level_match:
             level = level_match.group(1)
             if level == 'ERROR':
                 severity = LogSeverity.ERROR
             elif level == 'WARN':
-                severity = LogSeverity.WARNING
+                if any(pat.search(line) for pat in _BENIGN_WARN_PATTERNS):
+                    severity = LogSeverity.HINT
+                    start, end = level_match.span(1)
+                    display_line = line[:start] + 'Hinweis:' + line[end:]
+                else:
+                    severity = LogSeverity.WARNING
             else:
                 severity = LogSeverity.INFO
             if severity == LogSeverity.ERROR:
                 self._counters['errors'] += 1
             elif severity == LogSeverity.WARNING:
                 self._counters['warnings'] += 1
+            elif severity == LogSeverity.HINT:
+                self._counters['hints'] += 1
         else:
             severity = LogSeverity.INFO
         
@@ -105,7 +125,7 @@ class StatimeLogParser:
         entry = ParsedLogEntry(
             severity=severity,
             timestamp=timestamp,
-            message=line[:200],  # Truncate for display
+            message=display_line[:200],  # Truncate for display
             raw=line,
         )
         
@@ -245,6 +265,7 @@ class StatimeLogParser:
             'path_delay_ns': self._pending_metrics.get('path_delay_ns'),
             'errors': self._counters['errors'],
             'warnings': self._counters['warnings'],
+            'hints': self._counters['hints'],
         }
         return status
     
@@ -257,7 +278,7 @@ class StatimeLogParser:
         return LogSeverity.INFO
     
     def reset_counters(self):
-        self._counters = {'errors': 0, 'warnings': 0, 'state_changes': 0}
+        self._counters = {'errors': 0, 'warnings': 0, 'hints': 0, 'state_changes': 0}
     
     def reset_all(self):
         self.reset_counters()

@@ -2,6 +2,8 @@
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from inferno_gui.core.log_parser import LogSeverity, StatimeLogParser
@@ -115,3 +117,86 @@ def test_summary_state_uses_display_label():
     assert e is not None
     assert "state=Uncalibrated" in e.message
     assert e.state == "SLAVE"      # Raw-State bleibt am Entry fuer Consumer
+
+
+GUARD = ("2026-12-16T18:34:30.099341Z  WARN log: GUARD: detected abrupt change: "
+         "-11024143 ns, delaying send log.target=\"statime\"")
+INTERCLOCK = ("2026-12-16T18:48:51.131310Z  WARN log: Intermediate interclock "
+              "measurement: rejecting delay 1110566.46 log.target=\"statime\"")
+DELAYRESP = ("2026-12-16T18:40:23.137926Z  WARN log: Unexpected DelayResp v1 "
+             "message log.target=\"statime::port::slave\"")
+GUARD_CAPTURED = "[18:34:30.099341] " + GUARD
+
+
+@pytest.mark.parametrize("line", [GUARD, INTERCLOCK, DELAYRESP])
+def test_benign_warn_patterns_become_hints(line):
+    p = StatimeLogParser()
+    e = p.parse_line(line)
+    assert e is not None
+    assert e.severity == LogSeverity.HINT
+    assert 'Hinweis:' in e.message
+    assert 'WARN' not in e.message
+    assert e.raw == line
+    assert p.get_sync_status()['hints'] == 1
+    assert p._counters['warnings'] == 0
+    assert p.get_aggregate_severity() == LogSeverity.INFO
+
+
+def test_captured_timestamp_prefix_classified_like_live():
+    p = StatimeLogParser()
+    e = p.parse_line(GUARD_CAPTURED)
+    assert e is not None
+    assert e.severity == LogSeverity.HINT
+    assert p.get_sync_status()['hints'] == 1
+    assert e.raw == GUARD_CAPTURED
+    assert p.get_aggregate_severity() == LogSeverity.INFO
+
+
+def test_non_matching_warn_stays_warning():
+    p = StatimeLogParser()
+    e = p.parse_line("2026-12-16T18:34:30.099341Z  WARN statime::port: Duplicate sync message")
+    assert e is not None
+    assert e.severity == LogSeverity.WARNING
+    assert p._counters['warnings'] == 1
+    assert p.get_sync_status()['hints'] == 0
+
+
+def test_error_and_info_with_matching_text_are_not_hints():
+    p = StatimeLogParser()
+    e_err = p.parse_line(GUARD.replace("WARN", "ERROR"))
+    e_info = p.parse_line(GUARD.replace("WARN", "INFO"))
+    assert e_err.severity == LogSeverity.ERROR
+    assert e_info.severity == LogSeverity.INFO
+    assert e_err.severity != LogSeverity.HINT
+    assert e_info.severity != LogSeverity.HINT
+    assert p.get_sync_status()['hints'] == 0
+
+
+def test_hint_message_uses_hinweis_before_200_char_cap():
+    p = StatimeLogParser()
+    e = p.parse_line(GUARD + " " + "x" * 300)
+    assert e is not None
+    assert len(e.message) == 200
+    assert 'Hinweis:' in e.message
+    assert 'WARN' not in e.message
+
+
+def test_reset_clears_hints():
+    p = StatimeLogParser()
+    p.parse_line(GUARD)
+    p.reset_counters()
+    assert p.get_sync_status()['hints'] == 0
+    assert p._counters['warnings'] == 0
+    p.parse_line(GUARD)
+    p.reset_all()
+    assert p.get_sync_status()['hints'] == 0
+    assert p._counters['warnings'] == 0
+
+
+def test_mixed_hint_and_real_warning_aggregate_is_warning():
+    p = StatimeLogParser()
+    p.parse_line(GUARD)
+    p.parse_line("2026-12-16T18:34:30.099341Z  WARN statime::port: Duplicate sync message")
+    assert p.get_aggregate_severity() == LogSeverity.WARNING
+    assert p.get_sync_status()['hints'] == 1
+    assert p._counters['warnings'] == 1

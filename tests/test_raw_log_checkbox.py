@@ -83,3 +83,47 @@ def test_raw_mode_trims_terminal(monkeypatch):
     for i in range(3500):
         ct._process_log_output(f"raw line {i}\n")
     assert ct.terminal_output.document().blockCount() <= 3000   # _MAX_TERMINAL_LINES
+
+
+def _first_block_color(ct):
+    block = ct.terminal_output.document().firstBlock()
+    fragment = block.begin().fragment()
+    return fragment.charFormat().foreground().color().name()
+
+
+REAL_WARNING = "2026-11-12T14:33:21.123456Z  WARN statime::port: Duplicate sync message"
+
+
+def test_filtered_mode_shows_hint_as_hinweis_blue(monkeypatch):
+    from test_lock_gate_wiring import _make_tab
+    from test_log_parser import GUARD
+
+    ct, _ = _make_tab(monkeypatch)
+    ct._process_log_output(GUARD + "\n")
+    text = ct.terminal_output.toPlainText()
+    assert "Hinweis:" in text
+    assert "WARN log:" not in text
+    assert _first_block_color(ct) == '#64b5f6'
+
+
+def test_raw_mode_keeps_raw_hint_line_blue(monkeypatch):
+    from test_lock_gate_wiring import _make_tab
+    from test_log_parser import GUARD
+
+    ct, _ = _make_tab(monkeypatch)
+    ct.filtered_cb.setChecked(False)
+    ct._process_log_output(GUARD + "\n")
+    text = ct.terminal_output.toPlainText()
+    assert GUARD in text
+    assert " WARN " in text
+    assert _first_block_color(ct) == '#64b5f6'
+
+
+def test_real_warning_stays_yellow(monkeypatch):
+    from test_lock_gate_wiring import _make_tab
+
+    ct, _ = _make_tab(monkeypatch)
+    ct._process_log_output(REAL_WARNING + "\n")
+    text = ct.terminal_output.toPlainText()
+    assert "WARN statime::port: Duplicate sync message" in text
+    assert _first_block_color(ct) == '#ffc107'

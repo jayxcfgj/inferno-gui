@@ -1023,6 +1023,7 @@ class ControlTab(QWidget):
             LogSeverity.ERROR: QColor('#f44336'),
             LogSeverity.WARNING: QColor('#ffc107'),
             LogSeverity.INFO: QColor('#E0E0E0'),
+            LogSeverity.HINT: QColor('#64B5F6'),
         }
         
         from PyQt6.QtGui import QTextCharFormat
