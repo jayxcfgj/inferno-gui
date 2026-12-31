@@ -62,6 +62,33 @@ _MAX_RESIDUE = 8192
 _ANSI_CSI_RE = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]')
 
 
+_NODE_BLOCK_START_RE = re.compile(
+    r'^[ \t]*id\s+(\d+),\s*type\s+[^\n]*\n', re.MULTILINE)
+_NODE_NAME_RE = re.compile(r'node\.name\s*=\s*"([^"]+)"')
+
+
+def _parse_inferno_nodes(output: str) -> list[tuple[str, str]]:
+    """Extract (node_id, node_name) pairs for Inferno nodes from `pw-cli ls`.
+
+    Parses each node block (starting at its `id N, type ...` header) and
+    looks up `node.name` inside that block, instead of pairing separate
+    id/name regex result lists by index.  That keeps the mapping correct
+    even when a node block has no `node.name` property.
+    """
+    starts = list(_NODE_BLOCK_START_RE.finditer(output))
+    nodes: list[tuple[str, str]] = []
+    for i, match in enumerate(starts):
+        block_end = starts[i + 1].start() if i + 1 < len(starts) else len(output)
+        block = output[match.end():block_end]
+        name_match = _NODE_NAME_RE.search(block)
+        if not name_match:
+            continue
+        name = name_match.group(1)
+        if 'inferno' in name.lower():
+            nodes.append((match.group(1), name))
+    return nodes
+
+
 def _trim_terminal(edit, max_lines=_MAX_TERMINAL_LINES):
     doc = edit.document()
     if doc.blockCount() > max_lines:
@@ -101,6 +128,9 @@ class ControlTab(QWidget):
         # True while the interface selection is restored programmatically;
         # _on_interface_changed must not persist those transient states.
         self._restoring_iface = False
+        # True while Inferno PipeWire nodes exist (created + verified);
+        # guards creation-of state and avoids needless destroy calls.
+        self._pipewire_nodes_active = False
         
         self.parser = StatimeLogParser(filter_interval=1.0)
         self._stdout_buffer = ''
@@ -714,8 +744,11 @@ class ControlTab(QWidget):
             self._reset_ptp_state()
             self._append_log("PTP stopped.")
         
-        # Destroy PipeWire nodes for Inferno
-        self._destroy_pipewire_nodes()
+        # Destroy PipeWire nodes for Inferno (only if any were created;
+        # _ptp_finished may already have cleaned them up during
+        # waitForFinished above).
+        if self._pipewire_nodes_active:
+            self._destroy_pipewire_nodes()
 
         # Kein _emit_status() hier: _ptp_finished emittiert bereits synchron
         # beim process-finished in waitForFinished - doppelter Emit vermeiden.
@@ -830,6 +863,7 @@ class ControlTab(QWidget):
                 time.sleep(0.5)
 
             if verified:
+                self._pipewire_nodes_active = True
                 output = bytes(proc.readAllStandardOutput()).decode(
                     'utf-8', errors='replace').strip()
                 if output:
@@ -854,12 +888,15 @@ class ControlTab(QWidget):
                         "found in PipeWire after creation")
 
     def _destroy_pipewire_nodes(self):
-        """Destroy PipeWire nodes for Inferno sink and source."""
+        """Destroy PipeWire nodes for Inferno sink and source.
+
+        Lists nodes via `pw-cli ls Node`, destroys every node whose
+        `node.name` contains "inferno" (case-insensitive), then re-lists
+        to verify they are gone. `_pipewire_nodes_active` is only cleared
+        once verification shows no Inferno nodes remain; on timeout or
+        exception it is left unchanged so a later cleanup can retry.
+        """
         self._append_log("Destroying PipeWire nodes for Inferno...")
-        
-        # Simple, robust approach using subprocess
-        import subprocess
-        import re
         
         try:
             # Use shell command for reliable node listing
@@ -867,51 +904,62 @@ class ControlTab(QWidget):
                                    capture_output=True, text=True, timeout=5, env=_get_pipewire_env())
             output = result.stdout
             
-            if output:
-                self._append_log("--- PipeWire Nodes ---")
-                self._append_log(output)
-                self._append_log("--------------------")
-                
-                # Simple approach: Look for any node with 'inferno' in name
-                # More flexible pattern that matches various formats
-                inferno_pattern = re.compile(r'inferno', re.IGNORECASE)
-                
-                # Also look for node IDs (simpler approach)
-                node_id_pattern = re.compile(r'id\s+(\d+)')
-                node_ids = node_id_pattern.findall(output)
-                
-                # Look for node names with 'inferno'
-                node_name_pattern = re.compile(r'node\.name\s*=\s*"([^"]+)"')
-                node_names = node_name_pattern.findall(output)
-                
-                # Combine and find Inferno nodes
-                inferno_nodes = []
-                for i, node_name in enumerate(node_names):
-                    if 'inferno' in node_name.lower():
-                        node_id = node_ids[i] if i < len(node_ids) else 'unknown'
-                        inferno_nodes.append((node_id, node_name))
-                
-                if inferno_nodes:
-                    self._append_log(f"Found {len(inferno_nodes)} Inferno nodes to destroy:")
-                    for node_id, node_name in inferno_nodes:
-                        self._append_log(f"  - {node_name} (ID: {node_id})")
-                    
-                    # Destroy nodes
-                    for node_id, node_name in inferno_nodes:
-                        destroy_proc = subprocess.run(
-                            ['pw-cli', 'destroy', node_id],
-                            capture_output=True, text=True, timeout=3, env=_get_pipewire_env()
-                        )
-                        if destroy_proc.returncode == 0:
-                            self._append_log(f"Destroyed {node_name} (ID: {node_id})")
-                        else:
-                            self._append_log(f"Warning: Failed to destroy {node_name} (ID: {node_id})")
-                            if destroy_proc.stderr:
-                                self._append_log(f"  Error: {destroy_proc.stderr.strip()}")
-                else:
-                    self._append_log("No Inferno PipeWire nodes found to destroy")
-            else:
+            if not output:
                 self._append_log("No PipeWire output available")
+                self._pipewire_nodes_active = False
+                return
+                
+            self._append_log("--- PipeWire Nodes ---")
+            self._append_log(output)
+            self._append_log("--------------------")
+                
+            # Block-based parsing: match each id header to the node.name
+            # inside the same block (immune to index shifts).
+            inferno_nodes = _parse_inferno_nodes(output)
+            
+            if not inferno_nodes:
+                self._append_log("No Inferno PipeWire nodes found to destroy")
+                self._pipewire_nodes_active = False
+                return
+            
+            self._append_log(f"Found {len(inferno_nodes)} Inferno nodes to destroy:")
+            for node_id, node_name in inferno_nodes:
+                self._append_log(f"  - {node_name} (ID: {node_id})")
+            
+            # Destroy nodes
+            for node_id, node_name in inferno_nodes:
+                destroy_proc = subprocess.run(
+                    ['pw-cli', 'destroy', node_id],
+                    capture_output=True, text=True, timeout=3, env=_get_pipewire_env()
+                )
+                if destroy_proc.returncode == 0:
+                    self._append_log(f"Destroyed {node_name} (ID: {node_id})")
+                else:
+                    self._append_log(f"Warning: Failed to destroy {node_name} (ID: {node_id})")
+                    if destroy_proc.stderr:
+                        self._append_log(f"  Error: {destroy_proc.stderr.strip()}")
+            
+            # Verify no Inferno nodes remain.
+            verify = subprocess.run(['pw-cli', 'ls', 'Node'],
+                                    capture_output=True, text=True, timeout=5, env=_get_pipewire_env())
+            remaining = _parse_inferno_nodes(verify.stdout or "")
+            if remaining:
+                self._pipewire_nodes_active = True
+                remaining_desc = ", ".join(
+                    f"{name} (ID: {node_id})" for node_id, name in remaining)
+                self._append_log(
+                    "Warning: Inferno PipeWire nodes still present after "
+                    f"destroy: {remaining_desc}")
+            elif verify.returncode != 0:
+                # Error/unknown global instead of a clean listing: cannot
+                # confirm removal, keep flag set for a later retry.
+                detail = (verify.stderr or "").strip()
+                self._append_log(
+                    "Warning: Could not verify PipeWire node removal"
+                    + (f": {detail}" if detail else ""))
+            else:
+                self._pipewire_nodes_active = False
+                self._append_log("Verified: no Inferno PipeWire nodes remain")
                 
         except subprocess.TimeoutExpired:
             self._append_log("Warning: pw-cli ls Node command timed out")
@@ -951,6 +999,14 @@ class ControlTab(QWidget):
         was_running = self.is_ptp_running
         missed_lock = self._awaiting_lock
         self._reset_ptp_state()
+        # Prozess-Tod von selbst (z. B. externer PTP-Konflikt): die
+        # Inferno-PipeWire-Nodes muessen genauso aufgeraeumt werden wie
+        # beim User-Stop, sonst haelt der ALSA-Plugin-DeviceServer den
+        # mDNS-Heartbeat am Leben und NetAudio zeigt das Geraet weiter
+        # online an. Der Flag verhindert unnoetige Arbeit, wenn nie Nodes
+        # erzeugt wurden, und macht den Aufruf idempotent zu stop_ptp.
+        if self._pipewire_nodes_active:
+            self._destroy_pipewire_nodes()
         # Status emittieren: auch bei Prozess-Tod von selbst muss das Icon
         # im MainWindow zurueck auf schwarz/weiß wechseln (Merker macht den
         # Emit ohne Lock-Wechsel harmlos).
