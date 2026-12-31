@@ -1,9 +1,10 @@
 # tests/test_version_bump.py
-"""Release v1.1.1: the version lives in ONE place — core/version.py.
+"""Release v1.1.2: the version lives in ONE place — core/version.py.
 
 main.py used to hardcode "1.0.0" in setApplicationVersion; the about
-dialog already imports __version__. The bump to 1.1.1 (hint formatting
-fix) must not leave stray hardcoded copies behind.
+dialog already imports __version__. The bump to 1.1.2 (Inferno
+PipeWire node cleanup when PTP exits + mDNS goodbye on stop) must not
+leave stray hardcoded copies behind.
 
 Run: QT_QPA_PLATFORM=offscreen python -m pytest tests/test_version_bump.py -q
 """
@@ -12,16 +13,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_version_is_1_1_1():
+def test_version_is_1_1_2():
     from inferno_gui.core.version import __version__
-    assert __version__ == "1.1.1"
+    assert __version__ == "1.1.2"
 
 
 def test_pyproject_version_matches():
     """The distribution metadata (pyproject.toml) ships the same
     version as the package."""
     content = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "1.1.1"' in content
+    assert 'version = "1.1.2"' in content
 
 
 def test_no_hardcoded_version_strings_in_package():
@@ -34,7 +35,7 @@ def test_no_hardcoded_version_strings_in_package():
         if py.name == "version.py":
             continue
         text = py.read_text(encoding="utf-8")
-        for needle in ('"1.0.0"', '"1.0.1"', '"1.1.0"', '"1.1.1"'):
+        for needle in ('"1.0.0"', '"1.0.1"', '"1.1.0"', '"1.1.1"', '"1.1.2"'):
             if needle in text:
                 offenders.append(f"{py.relative_to(ROOT)}: {needle}")
     assert offenders == []

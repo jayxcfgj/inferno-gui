@@ -1,4 +1,4 @@
-"""GUI-side mDNS discovery kick (one-shot PTR probe).
+"""GUI-side mDNS discovery kick and goodbye.
 
 Why this exists
 ---------------
@@ -15,6 +15,12 @@ this host makes the daemon notice inferno within seconds.  The
 netaudio CLI's own ``discovery`` endpoint was removed upstream (404) -
 this probe is the clean GUI-side equivalent.
 
+Inferno's responder also never sends mDNS goodbye packets (TTL 0), so
+a stopped instance keeps showing as online in NetAudio for up to its
+4500 s record TTL.  After the GUI has successfully destroyed the
+Inferno PipeWire nodes we therefore send a PTR-only goodbye response
+(TTL 0) from this host to withdraw the instance from browsers.
+
 Interface
 ---------
 - ``build_mdns_ptr_query(service_type)``: pure packet builder, no I/O.
@@ -23,6 +29,11 @@ Interface
   Never raises - a failed probe is logged as a warning, the GUI must
   not crash over it.  ``socket_factory`` is a test seam; ``None`` uses
   ``socket.socket``.
+- ``build_mdns_goodbye_packet(hostname, service_types)``: pure builder
+  for the goodbye DNS response (PTR answers with TTL 0).
+- ``send_mdns_goodbye(interface_ip, hostname, service_types,
+  socket_factory)``: multicasts that goodbye three times (best-effort,
+  never raises; tries to bind source port 5353).
 - ``DiscoveryKicker``: ``start(interface_ip)`` arms one single-shot
   QTimer per delay in ``DEFAULT_KICK_DELAYS`` whose timeout sends one
   probe each; ``stop()`` disarms them all.  ``start()`` re-arms (never
@@ -48,6 +59,18 @@ MDNS_PORT = 5353
 # Inferno's Dante service type (without the trailing dot - the qname is
 # built from these labels).
 DEFAULT_SERVICE_TYPE = "_netaudio-arc._udp.local"
+
+# Service types Inferno registers (Audio Receiving and Control/Monitoring
+# channels); both are withdrawn with a PTR-only goodbye on stop.
+DEFAULT_GOODBYE_SERVICE_TYPES = (
+    "_netaudio-arc._udp.local",
+    "_netaudio-cmc._udp.local",
+)
+
+# Inferno truncates the friendly hostname to 31 UTF-8 bytes before using
+# it as a single DNS label (Name::from_labels + truncate_utf8).
+_MAX_HOSTNAME_LABEL_BYTES = 31
+_GOODBYE_SEND_COUNT = 3
 
 # Kick schedule (seconds after PTP start): early probe for the fast
 # path, then a spread-out ladder riding the daemon's slow re-query
@@ -120,6 +143,144 @@ def send_mdns_ptr_probe(
             sock.close()
     except Exception as exc:  # noqa: BLE001 - probe failures are fatal-free
         logger.warning("mDNS discovery probe failed: %s", exc)
+
+
+def _encode_service_name(service_type: str) -> bytes:
+    """Encode a dotted service type as length-prefixed DNS labels + root."""
+    if not service_type:
+        raise ValueError(f"empty DNS label in service type {service_type!r}")
+    encoded = bytearray()
+    for label in service_type.split("."):
+        if not label:
+            raise ValueError(
+                f"empty DNS label in service type {service_type!r}")
+        try:
+            raw = label.encode("ascii")
+        except UnicodeEncodeError as exc:
+            raise ValueError(
+                f"non-ASCII DNS label in service type {service_type!r}"
+            ) from exc
+        if len(raw) > 63:
+            raise ValueError(
+                f"DNS label too long in service type {service_type!r}")
+        encoded.append(len(raw))
+        encoded.extend(raw)
+    encoded.append(0)
+    return bytes(encoded)
+
+
+def _encode_host_label(hostname: str) -> bytes:
+    """Encode hostname as ONE DNS label, truncated to 31 UTF-8 bytes.
+
+    Inferno registers ``friendly_hostname`` as a single label
+    (``Name::from_labels([friendly_hostname])``), so dots stay inside
+    the label.  Its ``truncate_utf8`` limit is 31 bytes; truncation
+    must not split a multi-byte UTF-8 sequence.
+    """
+    if not hostname:
+        raise ValueError("empty mDNS hostname")
+    raw = hostname.encode("utf-8")
+    if len(raw) > _MAX_HOSTNAME_LABEL_BYTES:
+        raw = raw[:_MAX_HOSTNAME_LABEL_BYTES].decode(
+            "utf-8", errors="ignore").encode("utf-8")
+    return bytes([len(raw)]) + raw
+
+
+def build_mdns_goodbye_packet(
+    hostname: str,
+    service_types=DEFAULT_GOODBYE_SERVICE_TYPES,
+) -> bytes:
+    """Build a DNS response withdrawing ``hostname`` from mDNS browsers.
+
+    Hand-built wire format (no dnspython dependency):
+
+    - header: id 0, flags 0x8400 (response QR=1 + authoritative AA=1),
+      qdcount 0, ancount = number of PTR answers, ns/ar 0
+    - for each service type: one PTR answer (type 12, class IN=1,
+      TTL=0) whose owner name is the service type's labels and whose
+      RDATA is ``<hostname>.<service_type>``.
+
+    PTR-only is intentional: it withdraws the instance from browsers
+    without assuming SRV port/TXT properties (which can vary with
+    inferno's auto-identity blocks).  ``hostname`` is encoded as a
+    single label (dots included), truncated on a UTF-8 char boundary
+    to Inferno's 31-byte limit.  Pure function, no I/O; raises
+    ValueError for an empty hostname or empty service labels.
+    """
+    host_label = _encode_host_label(hostname)
+    service_types = tuple(service_types)
+    answers = bytearray()
+    for service_type in service_types:
+        owner = _encode_service_name(service_type)
+        rdata = host_label + owner
+        answers.extend(owner)
+        answers.extend(b"\x00\x0c")            # TYPE = PTR (12)
+        answers.extend(b"\x00\x01")            # CLASS = IN (1)
+        answers.extend(b"\x00\x00\x00\x00")    # TTL = 0 (goodbye)
+        answers.extend(len(rdata).to_bytes(2, "big"))
+        answers.extend(rdata)
+    header = b"".join((
+        b"\x00\x00",                           # ID = 0
+        b"\x84\x00",                           # flags 0x8400: QR + AA
+        b"\x00\x00",                           # QDCOUNT = 0
+        len(service_types).to_bytes(2, "big"),  # ANCOUNT
+        b"\x00\x00",                           # NSCOUNT = 0
+        b"\x00\x00",                           # ARCOUNT = 0
+    ))
+    return header + bytes(answers)
+
+
+def _try_bind_mdns_source_port(sock) -> None:
+    """Best-effort bind to UDP 5353 so responders accept the packet.
+
+    Falls back to an ephemeral source port when binding fails (e.g.
+    another daemon holds the port without reuse enabled).
+    """
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, "SO_REUSEPORT"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        sock.bind(("", MDNS_PORT))
+    except OSError:
+        pass
+
+
+def send_mdns_goodbye(
+    interface_ip: str | None,
+    hostname: str,
+    service_types=DEFAULT_GOODBYE_SERVICE_TYPES,
+    socket_factory=None,
+) -> None:
+    """Multicast an mDNS goodbye response (PTR TTL 0) three times.
+
+    The goodbye leaves via ``interface_ip`` when given (IP_MULTICAST_IF,
+    so it egresses the Dante NIC); otherwise the OS default multicast
+    route applies.  Source port 5353 is attempted first (with
+    SO_REUSEADDR/SO_REUSEPORT); if that fails an ephemeral port is
+    used.  All three sends happen back-to-back without sleeping so the
+    GUI thread is never blocked.  ``socket_factory`` is a test seam -
+    ``None`` uses ``socket.socket``.
+
+    NEVER raises: any error (including an invalid hostname) is logged
+    as a warning and swallowed.
+    """
+    try:
+        packet = build_mdns_goodbye_packet(hostname, service_types)
+        factory = socket_factory or socket.socket
+        sock = factory(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            _try_bind_mdns_source_port(sock)
+            if interface_ip:
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF,
+                                socket.inet_aton(interface_ip))
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
+            for _ in range(_GOODBYE_SEND_COUNT):
+                sock.sendto(packet, (MDNS_MULTICAST_ADDR, MDNS_PORT))
+        finally:
+            sock.close()
+    except Exception as exc:  # noqa: BLE001 - goodbye failures are fatal-free
+        logger.warning("mDNS goodbye failed: %s", exc)
 
 
 class DiscoveryKicker:

@@ -16,6 +16,7 @@ from PyQt6.QtGui import QFont, QColor
 
 from inferno_gui.core.app_settings import user_settings
 from inferno_gui.core.config import (
+    InfernoConfig,
     apply_statime_role_settings,
     detect_statime_section_prefix,
     get_statime_binary,
@@ -25,6 +26,7 @@ from inferno_gui.core.config import (
 )
 from inferno_gui.core.discovery_kick import (
     DiscoveryKicker,
+    send_mdns_goodbye,
     send_mdns_ptr_probe,
 )
 from inferno_gui.core.lock_gate import LockGate
@@ -602,6 +604,25 @@ class ControlTab(QWidget):
             socket_factory=self._probe_socket_factory,
         )
 
+    def _send_mdns_goodbye(self):
+        """Best-effort mDNS goodbye after Inferno PipeWire nodes are gone.
+
+        Inferno's responder advertises the service without ever sending
+        goodbye packets (TTL 0), so NetAudio would show the stopped
+        instance as online for up to 75 minutes.  Never let a failure
+        block or fail the stop path.
+        """
+        try:
+            cfg = InfernoConfig()
+            cfg.load()  # ignore False; name falls back to default
+            send_mdns_goodbye(
+                self._current_interface_ip(),
+                cfg.name,
+                socket_factory=self._probe_socket_factory,
+            )
+        except Exception as e:
+            self._append_log(f"Warning: Could not send mDNS goodbye: {e}")
+
     def start_ptp(self):
         """Start statime PTP daemon."""
         iface = self.interface_combo.currentData()
@@ -920,6 +941,7 @@ class ControlTab(QWidget):
             if not inferno_nodes:
                 self._append_log("No Inferno PipeWire nodes found to destroy")
                 self._pipewire_nodes_active = False
+                self._send_mdns_goodbye()
                 return
             
             self._append_log(f"Found {len(inferno_nodes)} Inferno nodes to destroy:")
@@ -960,6 +982,7 @@ class ControlTab(QWidget):
             else:
                 self._pipewire_nodes_active = False
                 self._append_log("Verified: no Inferno PipeWire nodes remain")
+                self._send_mdns_goodbye()
                 
         except subprocess.TimeoutExpired:
             self._append_log("Warning: pw-cli ls Node command timed out")

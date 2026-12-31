@@ -80,16 +80,40 @@ class _FakeResult:
         self.returncode = returncode
 
 
-def _make_tab(monkeypatch):
+def _make_tab(monkeypatch, config_name="inferno", config_load_result=True):
     """ControlTab mit gemockten Externals; _destroy bleibt standardmaessig
-    unangetastet, damit Tests es gezielt mocken koennen."""
+    unangetastet, damit Tests es gezielt mocken koennen.
+
+    InfernoConfig und send_mdns_goodbye werden deterministisch gemockt
+    (kein Zugriff auf die echte ~/.asoundrc, kein echtes Netzwerk-I/O);
+    goodbye-Aufrufe landen in ``ct._goodbye_calls``.
+    """
     _get_app()
 
     import inferno_gui.core.config as cfg_mod
     import inferno_gui.ui.control_tab as ct_mod
     from inferno_gui.ui.control_tab import ControlTab
 
+    class _FakeInfernoConfig:
+        name = config_name
+
+        def __init__(self, config_path=None):
+            self.config_path = config_path
+            self.load_calls = 0
+
+        def load(self):
+            self.load_calls += 1
+            return config_load_result
+
+    goodbye_calls = []
+
+    def _fake_send_goodbye(interface_ip, hostname, **kwargs):
+        goodbye_calls.append(
+            {"interface_ip": interface_ip, "hostname": hostname, **kwargs})
+
     monkeypatch.setattr(ct_mod, "QProcess", _FakeQProcess)
+    monkeypatch.setattr(ct_mod, "InfernoConfig", _FakeInfernoConfig)
+    monkeypatch.setattr(ct_mod, "send_mdns_goodbye", _fake_send_goodbye)
     monkeypatch.setattr(cfg_mod, "get_available_interfaces", lambda: [])
     monkeypatch.setattr(cfg_mod, "get_interface_ip", lambda iface: None)
     monkeypatch.setattr(cfg_mod, "get_statime_binary", lambda: Path("/bin/sh"))
@@ -99,6 +123,14 @@ def _make_tab(monkeypatch):
 
     ct = ControlTab()
     _get_app().processEvents()
+    ct._goodbye_calls = goodbye_calls
+
+    # Deterministisch gewaehlte Schnittstelle mit bekannter IP.
+    ct.interface_combo.blockSignals(True)
+    ct.interface_combo.addItem("eth-test", "eth-test")
+    ct.interface_combo.setCurrentIndex(ct.interface_combo.findData("eth-test"))
+    ct.interface_combo.blockSignals(False)
+    ct._interface_ips["eth-test"] = "192.168.7.42"
     return ct
 
 
@@ -162,6 +194,8 @@ def _patch_pw_cli(monkeypatch, results):
 
 def test_destroy_parses_blocks_and_verifies_removal(monkeypatch):
     ct = _make_tab(monkeypatch)
+    sentinel_factory = object()
+    ct._probe_socket_factory = sentinel_factory
     ct._pipewire_nodes_active = True
     calls = _patch_pw_cli(monkeypatch, [
         _FakeResult(stdout=_LS_WITH_INFERNO),
@@ -180,9 +214,15 @@ def test_destroy_parses_blocks_and_verifies_removal(monkeypatch):
     log = ct.terminal_output.toPlainText()
     assert "Destroyed Inferno_source (ID: 201)" in log
     assert "Destroyed Inferno_sink (ID: 334)" in log
+    assert "Verified: no Inferno PipeWire nodes remain" in log
     # Verifikation hat stattgefunden (ls -> 2x destroy -> ls).
     assert calls[0] == ["pw-cli", "ls", "Node"]
     assert calls[-1] == ["pw-cli", "ls", "Node"]
+    assert ct._goodbye_calls == [{
+        "interface_ip": "192.168.7.42",
+        "hostname": "inferno",
+        "socket_factory": sentinel_factory,
+    }]
 
 
 def test_destroy_keeps_flag_true_when_nodes_remain(monkeypatch):
@@ -203,10 +243,14 @@ def test_destroy_keeps_flag_true_when_nodes_remain(monkeypatch):
     log = ct.terminal_output.toPlainText()
     assert "still present" in log
     assert "Inferno_sink (ID: 334)" in log
+    assert ct._goodbye_calls == [], \
+        "no goodbye while Inferno nodes are still present"
 
 
 def test_destroy_no_nodes_found_clears_flag(monkeypatch):
     ct = _make_tab(monkeypatch)
+    sentinel_factory = object()
+    ct._probe_socket_factory = sentinel_factory
     ct._pipewire_nodes_active = True
     calls = _patch_pw_cli(monkeypatch, [
         _FakeResult(stdout=_LS_AFTER_DESTROY),
@@ -217,6 +261,11 @@ def test_destroy_no_nodes_found_clears_flag(monkeypatch):
     assert calls == [["pw-cli", "ls", "Node"]]
     assert ct._pipewire_nodes_active is False
     assert "No Inferno PipeWire nodes found to destroy" in ct.terminal_output.toPlainText()
+    assert ct._goodbye_calls == [{
+        "interface_ip": "192.168.7.42",
+        "hostname": "inferno",
+        "socket_factory": sentinel_factory,
+    }]
 
 
 def test_destroy_timeout_leaves_flag_unchanged(monkeypatch):
@@ -230,6 +279,75 @@ def test_destroy_timeout_leaves_flag_unchanged(monkeypatch):
 
     assert ct._pipewire_nodes_active is True
     assert "timed out" in ct.terminal_output.toPlainText()
+    assert ct._goodbye_calls == [], "timeout must not send a goodbye"
+
+
+def test_destroy_verify_nonzero_rc_does_not_send_goodbye(monkeypatch):
+    ct = _make_tab(monkeypatch)
+    ct._pipewire_nodes_active = True
+    _patch_pw_cli(monkeypatch, [
+        _FakeResult(stdout=_LS_WITH_INFERNO),
+        _FakeResult(returncode=0),
+        _FakeResult(returncode=0),
+        _FakeResult(stdout=_LS_AFTER_DESTROY, stderr="error",
+                    returncode=1),
+    ])
+
+    ct._destroy_pipewire_nodes()
+
+    assert ct._pipewire_nodes_active is True
+    assert "Could not verify PipeWire node removal" in ct.terminal_output.toPlainText()
+    assert ct._goodbye_calls == [], \
+        "failed verification must not send a goodbye"
+
+
+def test_destroy_verify_timeout_does_not_send_goodbye(monkeypatch):
+    import subprocess
+
+    ct = _make_tab(monkeypatch)
+    ct._pipewire_nodes_active = True
+    _patch_pw_cli(monkeypatch, [
+        _FakeResult(stdout=_LS_WITH_INFERNO),
+        _FakeResult(returncode=0),
+        _FakeResult(returncode=0),
+        subprocess.TimeoutExpired("pw-cli", 5),
+    ])
+
+    ct._destroy_pipewire_nodes()
+
+    assert ct._pipewire_nodes_active is True
+    assert ct._goodbye_calls == [], "verify timeout must not send a goodbye"
+
+
+def test_send_mdns_goodbye_uses_default_name_when_config_missing(monkeypatch):
+    ct = _make_tab(monkeypatch, config_name="Inferno",
+                   config_load_result=False)
+    sentinel_factory = object()
+    ct._probe_socket_factory = sentinel_factory
+
+    ct._send_mdns_goodbye()
+
+    assert ct._goodbye_calls == [{
+        "interface_ip": "192.168.7.42",
+        "hostname": "Inferno",
+        "socket_factory": sentinel_factory,
+    }]
+
+
+def test_send_mdns_goodbye_error_is_logged_and_swallowed(monkeypatch):
+    ct = _make_tab(monkeypatch)
+    import inferno_gui.ui.control_tab as ct_mod
+
+    def _broken_config(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(ct_mod, "InfernoConfig", _broken_config)
+
+    ct._send_mdns_goodbye()
+
+    assert ct._goodbye_calls == []
+    assert "Warning: Could not send mDNS goodbye: boom" \
+        in ct.terminal_output.toPlainText()
 
 
 def test_ptp_finished_destroys_nodes_on_unexpected_exit(monkeypatch):
