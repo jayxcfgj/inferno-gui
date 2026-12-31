@@ -59,6 +59,10 @@ _LEVEL_RE = re.compile(
     r'^(?:\[\d{2}:\d{2}:\d{2}(?:\.\d+)?\]\s+)?\S+\s+'
     r'(TRACE|DEBUG|INFO|WARN|ERROR)\s'
 )
+_TIMESTAMP_PREFIX_RE = re.compile(
+    r'^(?:\[\d{2}:\d{2}:\d{2}(?:\.\d+)?\]\s+)?'
+    r'(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?\s+)?'
+)
 _BENIGN_WARN_PATTERNS = (
     re.compile(r'GUARD: detected abrupt change: .*?delaying send'),
     re.compile(r'Intermediate interclock measurement: rejecting delay '),
@@ -107,7 +111,7 @@ class StatimeLogParser:
                 if any(pat.search(line) for pat in _BENIGN_WARN_PATTERNS):
                     severity = LogSeverity.HINT
                     start, end = level_match.span(1)
-                    display_line = line[:start] + 'Hinweis:' + line[end:]
+                    display_line = line[:start] + 'Note:' + line[end:]
                 else:
                     severity = LogSeverity.WARNING
             else:
@@ -121,6 +125,10 @@ class StatimeLogParser:
         else:
             severity = LogSeverity.INFO
         
+        # Strip the leading timestamp prefix from filtered display messages;
+        # format_log_entry() adds its own [HH:MM:SS.ffffff] timestamp.
+        display_line = _TIMESTAMP_PREFIX_RE.sub('', display_line, count=1)
+
         # Check all patterns
         entry = ParsedLogEntry(
             severity=severity,

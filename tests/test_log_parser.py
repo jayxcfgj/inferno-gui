@@ -6,7 +6,11 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from inferno_gui.core.log_parser import LogSeverity, StatimeLogParser
+from inferno_gui.core.log_parser import (
+    LogSeverity,
+    StatimeLogParser,
+    format_log_entry,
+)
 
 EST = ("2026-11-12T14:33:21.123456Z  TRACE statime::filters::kalman: "
        "Estimated offset -123.45ns+-12.3ns, freq 1.234+-0.567, delay 4567.8+-12.3")
@@ -134,8 +138,11 @@ def test_benign_warn_patterns_become_hints(line):
     e = p.parse_line(line)
     assert e is not None
     assert e.severity == LogSeverity.HINT
-    assert 'Hinweis:' in e.message
+    assert e.message.startswith('Note:')
+    assert 'Note:' in e.message
+    assert 'Hinweis:' not in e.message
     assert 'WARN' not in e.message
+    assert '2026-12-16T' not in e.message
     assert e.raw == line
     assert p.get_sync_status()['hints'] == 1
     assert p._counters['warnings'] == 0
@@ -147,9 +154,45 @@ def test_captured_timestamp_prefix_classified_like_live():
     e = p.parse_line(GUARD_CAPTURED)
     assert e is not None
     assert e.severity == LogSeverity.HINT
+    assert e.message.startswith('Note:')
+    assert '2026-12-16T' not in e.message
     assert p.get_sync_status()['hints'] == 1
     assert e.raw == GUARD_CAPTURED
     assert p.get_aggregate_severity() == LogSeverity.INFO
+
+
+def test_live_guard_format_has_single_timestamp():
+    p = StatimeLogParser()
+    e = p.parse_line(GUARD)
+    assert e is not None
+    out = format_log_entry(e)
+    assert out.startswith('[18:34:30.099341] Note: log: GUARD:')
+    assert out.count('2026-12-16T') == 0
+    assert 'Hinweis:' not in out
+
+
+def test_captured_guard_format_has_single_timestamp():
+    p = StatimeLogParser()
+    e = p.parse_line(GUARD_CAPTURED)
+    assert e is not None
+    out = format_log_entry(e)
+    assert out.startswith('[18:34:30.099341] Note: log: GUARD:')
+    assert out.count('[18:34:30.099341]') == 1
+    assert out.count('2026-12-16T') == 0
+
+
+def test_live_warning_format_has_single_timestamp():
+    p = StatimeLogParser()
+    line = "2026-12-16T18:34:30.099341Z  WARN statime::port: Duplicate sync message"
+    e = p.parse_line(line)
+    assert e is not None
+    assert e.message == "WARN statime::port: Duplicate sync message"
+    out = format_log_entry(e)
+    assert out == (
+        "[18:34:30.099341] WARN statime::port: Duplicate sync message"
+    )
+    assert out.count('[18:34:30.099341]') == 1
+    assert e.raw == line
 
 
 def test_non_matching_warn_stays_warning():
@@ -172,13 +215,15 @@ def test_error_and_info_with_matching_text_are_not_hints():
     assert p.get_sync_status()['hints'] == 0
 
 
-def test_hint_message_uses_hinweis_before_200_char_cap():
+def test_hint_message_uses_note_before_200_char_cap():
     p = StatimeLogParser()
     e = p.parse_line(GUARD + " " + "x" * 300)
     assert e is not None
     assert len(e.message) == 200
-    assert 'Hinweis:' in e.message
+    assert 'Note:' in e.message
+    assert 'Hinweis:' not in e.message
     assert 'WARN' not in e.message
+    assert '2026-12-16T' not in e.message
 
 
 def test_reset_clears_hints():

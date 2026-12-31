@@ -94,15 +94,31 @@ def _first_block_color(ct):
 REAL_WARNING = "2026-11-12T14:33:21.123456Z  WARN statime::port: Duplicate sync message"
 
 
-def test_filtered_mode_shows_hint_as_hinweis_blue(monkeypatch):
+def test_filtered_mode_shows_hint_as_note_blue(monkeypatch):
     from test_lock_gate_wiring import _make_tab
     from test_log_parser import GUARD
 
     ct, _ = _make_tab(monkeypatch)
     ct._process_log_output(GUARD + "\n")
     text = ct.terminal_output.toPlainText()
-    assert "Hinweis:" in text
+    assert "Note:" in text
+    assert "Hinweis:" not in text
     assert "WARN log:" not in text
+    assert "[18:34:30.099341] Note: log: GUARD:" in text
+    assert text.count("2026-12-16T") == 0
+    assert _first_block_color(ct) == '#64b5f6'
+
+
+def test_filtered_mode_shows_captured_hint_with_single_timestamp(monkeypatch):
+    from test_lock_gate_wiring import _make_tab
+    from test_log_parser import GUARD_CAPTURED
+
+    ct, _ = _make_tab(monkeypatch)
+    ct._process_log_output(GUARD_CAPTURED + "\n")
+    text = ct.terminal_output.toPlainText()
+    assert "[18:34:30.099341] Note: log: GUARD:" in text
+    assert text.count("[18:34:30.099341]") == 1
+    assert text.count("2026-12-16T") == 0
     assert _first_block_color(ct) == '#64b5f6'
 
 
@@ -116,6 +132,7 @@ def test_raw_mode_keeps_raw_hint_line_blue(monkeypatch):
     text = ct.terminal_output.toPlainText()
     assert GUARD in text
     assert " WARN " in text
+    assert "2026-12-16T18:34:30.099341Z" in text
     assert _first_block_color(ct) == '#64b5f6'
 
 
